@@ -1,10 +1,10 @@
 /**
- * KRE-001: serwer w Go. Główny serwer i klienta uruchamia bramka/aplikacja.sh na czystej bazie.
- * Testy restartu, CORS i SIGTERM budują ./cmd/kreda i uruchamiają własne kopie na wolnych portach.
+ * KRE-001 i KRE-008: serwer w Go i jego baza w pliku. Główny serwer i klienta uruchamia bramka/aplikacja.sh
+ * na czystych danych. Pozostałe testy budują ./cmd/kreda i uruchamiają własne kopie na wolnych portach.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -19,8 +19,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const procesy: ChildProcess[] = [];
 const strony: Server[] = [];
-let katalog: string | undefined;
-let program: string | undefined;
+const katalogi: string[] = [];
+const programy = new Map<string, string>();
+
+// Pierwsza kompilacja SQLite przez C, zwłaszcza z -race, trwa dłużej niż zwykły test.
+test.describe.configure({ timeout: 180_000 });
 
 test.afterEach(async () => {
   await Promise.all(procesy.splice(0).map((p) => zakoncz(p, "SIGKILL")));
@@ -31,15 +34,27 @@ test.afterEach(async () => {
 });
 
 test.afterAll(() => {
-  if (katalog) rmSync(katalog, { recursive: true, force: true });
+  for (const k of katalogi.splice(0)) rmSync(k, { recursive: true, force: true });
+  programy.clear();
 });
 
-function zbuduj(): string {
+function katalogTymczasowy(): string {
+  const k = mkdtempSync(join(tmpdir(), "kreda-test-"));
+  katalogi.push(k);
+  return k;
+}
+
+function zbuduj(...flagi: string[]): string {
+  const klucz = flagi.join(" ");
+  let program = programy.get(klucz);
   if (!program) {
-    katalog = mkdtempSync(join(tmpdir(), "kreda-test-"));
-    const cel = join(katalog, "kreda");
-    execFileSync("go", ["build", "-o", cel, "./cmd/kreda"], { cwd: REPO_SERWERA, stdio: "pipe" });
-    program = cel;
+    program = join(katalogTymczasowy(), "kreda");
+    execFileSync("go", ["build", ...flagi, "-o", program, "./cmd/kreda"], {
+      cwd: REPO_SERWERA,
+      env: { ...process.env, CGO_ENABLED: "1" },
+      stdio: "pipe",
+    });
+    programy.set(klucz, program);
   }
   return program;
 }
@@ -68,11 +83,10 @@ async function wolnyPort(): Promise<number> {
   return port;
 }
 
-async function uruchom(zrodla = KLIENT) {
-  const sciezka = zbuduj();
+async function uruchom({ zrodla = KLIENT, dane = process.env.KREDA_DANE, program = zbuduj() } = {}) {
   const port = await wolnyPort();
-  const proces = spawn(sciezka, [], {
-    env: { ...process.env, PORT: String(port), DOZWOLONE_ZRODLA: zrodla },
+  const proces = spawn(program, [], {
+    env: { ...process.env, PORT: String(port), DOZWOLONE_ZRODLA: zrodla, KREDA_DANE: dane },
     stdio: ["ignore", "pipe", "pipe"],
   });
   procesy.push(proces);
@@ -86,7 +100,7 @@ async function uruchom(zrodla = KLIENT) {
       return fetch(`${adres}/zdrowie`).then((r) => r.status, () => "jeszcze nie słucha");
     })
     .toBe(200);
-  return { proces, adres, port };
+  return { proces, adres, port, log: () => log };
 }
 
 async function utworzTablice(adres: string): Promise<string> {
@@ -158,7 +172,7 @@ test("API można wywołać z adresów z DOZWOLONE_ZRODLA, a z innego nie", async
 
   const dozwolona = await pustaStrona();
   const obca = await pustaStrona();
-  const { adres } = await uruchom(`${KLIENT},${dozwolona}`);
+  const { adres } = await uruchom({ zrodla: `${KLIENT},${dozwolona}` });
 
   await page.goto("/");
   expect(await wywolajApi(page, adres), "pierwszy adres z listy").toBe("200 200");
@@ -188,6 +202,103 @@ test("po SIGTERM serwer kończy się w ciągu 5 sekund, także z niedokończonym
   } finally {
     gniazdo.destroy();
   }
+});
+
+async function zatrzymaj(proces: ChildProcess) {
+  await zakoncz(proces, "SIGTERM");
+  expect(proces.exitCode, "kod wyjścia po SIGTERM").toBe(0);
+}
+
+test("na pustym folderze serwer zakłada prywatne dane, a tablice przeżywają restarty", async () => {
+  const dane = join(katalogTymczasowy(), "dane"); // jeszcze nie istnieje
+  const pierwszy = await uruchom({ dane });
+  expect(statSync(dane).mode & 0o777, "prawa folderu danych").toBe(0o700);
+  const stara = await utworzTablice(pierwszy.adres);
+  await zatrzymaj(pierwszy.proces);
+
+  // Bajty 18 i 19 nagłówka pliku SQLite mają wartość 2, gdy baza działa w trybie WAL.
+  const naglowek = readFileSync(join(dane, "kreda.db")).subarray(0, 20);
+  expect(naglowek.subarray(0, 15).toString()).toBe("SQLite format 3");
+  expect([naglowek[18], naglowek[19]], "tryb WAL").toEqual([2, 2]);
+
+  const drugi = await uruchom({ dane });
+  expect(await status(drugi.adres, stara)).toBe(200);
+  const nowa = await utworzTablice(drugi.adres);
+  await zatrzymaj(drugi.proces);
+
+  const trzeci = await uruchom({ dane });
+  expect(await status(trzeci.adres, stara)).toBe(200);
+  expect(await status(trzeci.adres, nowa)).toBe(200);
+});
+
+test("bez KREDA_DANE serwer nie startuje i mówi, czego brakuje", async () => {
+  const cwd = katalogTymczasowy();
+  const program = zbuduj();
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(await wolnyPort()), DOZWOLONE_ZRODLA: KLIENT };
+  delete env.KREDA_DANE;
+  const proces = spawn(program, [], { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  procesy.push(proces);
+  let log = "";
+  proces.stdout.on("data", (d) => (log += d));
+  proces.stderr.on("data", (d) => (log += d));
+
+  await expect.poll(() => zakonczony(proces), { message: "serwer powinien odmówić startu" }).toBe(true);
+  expect(proces.exitCode).not.toBe(0);
+  expect(log).toContain("KREDA_DANE");
+  expect(readdirSync(cwd), "nic nie powstaje pod domyślną ścieżką").toEqual([]);
+});
+
+test("równoczesne zapisy i odczyty działają bez błędów i bez wyścigów", async () => {
+  const dane = katalogTymczasowy();
+  const { proces, adres, log } = await uruchom({ dane, program: zbuduj("-race") });
+  const tablice = [await utworzTablice(adres)];
+
+  await Promise.all(
+    Array.from({ length: 40 }, async () => {
+      for (let i = 0; i < 25; i++) {
+        const [id, dawnyStatus] = await Promise.all([
+          utworzTablice(adres),
+          status(adres, tablice[i % tablice.length]),
+        ]);
+        expect(dawnyStatus, log()).toBe(200);
+        expect(await status(adres, id), log()).toBe(200);
+        tablice.push(id);
+      }
+    }),
+  );
+
+  expect(existsSync(join(dane, "kreda.db"))).toBe(true);
+  await zatrzymaj(proces); // po wykrytym wyścigu program z -race kończy się kodem 66
+  expect(log()).not.toMatch(/DATA RACE|database is locked|SQLITE_BUSY/);
+});
+
+// Numer procesu, który nasłuchuje na porcie, odczytany z /proc.
+function pidNasluchujacego(port: number): string | undefined {
+  const szukany = port.toString(16).toUpperCase().padStart(4, "0");
+  const gniazda = ["/proc/net/tcp", "/proc/net/tcp6"]
+    .flatMap((plik) => readFileSync(plik, "utf8").trim().split("\n").slice(1))
+    .map((linia) => linia.trim().split(/\s+/))
+    .filter((pola) => pola[1].endsWith(`:${szukany}`) && pola[3] === "0A") // 0A to LISTEN
+    .map((pola) => `socket:[${pola[9]}]`);
+  return readdirSync("/proc").find((pid) => {
+    try {
+      return readdirSync(`/proc/${pid}/fd`).some((fd) => gniazda.includes(readlinkSync(`/proc/${pid}/fd/${fd}`)));
+    } catch {
+      return false; // cudzy albo już zakończony proces
+    }
+  });
+}
+
+test("program uruchamiany przez bramkę jest statyczny, więc nie potrzebuje niczego z obrazu", () => {
+  const pid = pidNasluchujacego(Number(new URL(SERWER).port));
+  expect(pid, "proces serwera").toBeDefined();
+  const elf = readFileSync(`/proc/${pid}/exe`);
+  expect(elf.subarray(0, 4).toString("latin1")).toBe("\x7fELF");
+  // Nagłówki programu 64-bitowego ELF (x86-64 i ARM64). Typ 3 (PT_INTERP) oznacza program ładujący biblioteki.
+  const poczatek = Number(elf.readBigUInt64LE(32));
+  const rozmiar = elf.readUInt16LE(54);
+  const typy = Array.from({ length: elf.readUInt16LE(56) }, (_, i) => elf.readUInt32LE(poczatek + i * rozmiar));
+  expect(typy, "program jest dynamiczny").not.toContain(3);
 });
 
 test("w repo serwera nie ma plików .NET", () => {
