@@ -1,6 +1,6 @@
 /**
- * KRE-008: porządek w plikach czterech repo. Po osobnym serwerze bazy nie zostaje ślad,
- * a docker compose otwiera porty tylko dla tego komputera.
+ * KRE-008 i KRE-009: porządek w plikach czterech repo. Po osobnym serwerze bazy i osobnym serwerze strony
+ * nie zostaje ślad, a docker compose uruchamia jeden kontener i otwiera port tylko dla tego komputera.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
@@ -13,8 +13,9 @@ const SLAD = /postgres|jackc\/|\bpgx(pool)?\b|DATABASE_URL|\bpsql\b|\bPG(HOST|US
 // Ten plik musi nazwać to, czego szuka, a skróty w package-lock.json są losowymi ciągami znaków.
 const POMIJANE = /(^|\/)(package-lock\.json|porzadek\.spec\.ts)$/;
 
-test("w czterech repo nie ma śladu po poprzedniej bazie ani haśle do niej", () => {
-  const znalezione = REPO.flatMap((repo) => {
+// Miejsca w plikach czterech repo, w których linia albo nazwa pliku pasuje do wzoru.
+function wystapienia(wzor: RegExp, wybrany: (sciezka: string) => boolean = () => true): string[] {
+  return REPO.flatMap((repo) => {
     const katalog = join(KORZEN, repo);
     const pliki = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
       cwd: katalog,
@@ -22,17 +23,28 @@ test("w czterech repo nie ma śladu po poprzedniej bazie ani haśle do niej", ()
     });
     return pliki
       .split("\n")
-      .filter((plik) => plik && !POMIJANE.test(plik))
+      .filter((plik) => plik && !POMIJANE.test(plik) && wybrany(`${repo}/${plik}`))
       .flatMap((plik) => {
         const sciezka = join(katalog, plik);
         // Usunięte, a jeszcze niezatwierdzone pliki i submoduły nie są plikami do czytania.
         if (!statSync(sciezka, { throwIfNoEntry: false })?.isFile()) return [];
         return readFileSync(sciezka, "utf8")
           .split("\n")
-          .flatMap((linia, i) => (SLAD.test(linia) || SLAD.test(plik) ? [`${repo}/${plik}:${i + 1}`] : []));
+          .flatMap((linia, i) => (wzor.test(linia) || wzor.test(plik) ? [`${repo}/${plik}:${i + 1}`] : []));
       });
   });
-  expect(znalezione).toEqual([]);
+}
+
+test("w czterech repo nie ma śladu po poprzedniej bazie ani haśle do niej", () => {
+  expect(wystapienia(SLAD)).toEqual([]);
+});
+
+test("nie ma ustawień drugiego adresu, CORS ani adresu serwera wpisanego w klienta", () => {
+  expect(wystapienia(/PORT_KLIENTA|VITE_ADRES_SERWERA|DOZWOLONE_ZRODLA/), "usunięte zmienne").toEqual([]);
+  const serwer = (plik: string) => plik.startsWith("KredaServer/") && plik.endsWith(".go") && !plik.endsWith("_test.go");
+  expect(wystapienia(/Access-Control-/i, serwer), "CORS").toEqual([]);
+  const klient = (plik: string) => plik.startsWith("KredaClient/src/") && !/\.test\.tsx?$/.test(plik);
+  expect(wystapienia(/\b(https?|wss?):\/\/|localhost/, klient), "adres w kliencie").toEqual([]);
 });
 
 // Wpisy ze wszystkich list "ports" w pliku compose, zapisanych w liniach albo w nawiasach.
@@ -60,4 +72,17 @@ test("docker compose otwiera porty tylko na 127.0.0.1", () => {
   expect(wpisy.length, "lista portów").toBeGreaterThan(0);
   expect(wpisy.filter((wpis) => !wpis.startsWith("127.0.0.1:"))).toEqual([]);
   expect(compose, "sieć hosta omija listę portów").not.toMatch(/network_mode:\s*["']?host/);
+});
+
+test("docker compose uruchamia jeden kontener z danymi w woluminie pod portem 8080, a Actions sprawdza ten adres", () => {
+  const compose = readFileSync(join(KORZEN, "KredaEnvironment", "docker-compose.yaml"), "utf8");
+  const uslugi = /^services:\n((?:(?:[ \t#].*)?\n)*)/m.exec(compose)?.[1] ?? "";
+  expect(uslugi.match(/^  [\w-]+:/gm), "usługi w compose").toHaveLength(1);
+  expect(porty(compose)).toEqual([expect.stringMatching(/^127\.0\.0\.1:8080:\d+$/)]);
+  expect(compose, "nazwany wolumin na dane").toMatch(/^volumes:\s*\n\s+[\w-]+:/m);
+
+  const actions = readFileSync(join(KORZEN, "KredaE2E", ".github", "workflows", "pelna.yml"), "utf8");
+  const zadanie = actions.slice(actions.indexOf("docker compose z KredaEnvironment"));
+  expect(zadanie).toContain("localhost:8080/zdrowie");
+  expect(zadanie, "dawny adres serwera").not.toContain("localhost:5000");
 });

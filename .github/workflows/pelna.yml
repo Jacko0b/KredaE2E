@@ -63,7 +63,7 @@ jobs:
           git submodule update --init --remote
           docker compose up -d --build
           for i in $(seq 60); do
-            curl -fsS localhost:5000/zdrowie && curl -fsS -o /dev/null localhost:8080 && exit 0
+            curl -fsS localhost:8080/zdrowie && curl -fsS -o /dev/null localhost:8080 && exit 0
             sleep 3
           done
           docker compose ps; docker compose logs --tail 80; exit 1
