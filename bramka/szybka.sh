@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Szybki zestaw: sekrety, statyczna kontrola i testy jednostkowe. Około minuty.
+. "$(dirname "$0")/wspolne.sh"
+
+sekrety() {
+  local r zakres
+  for r in KredaClient KredaServer KredaEnvironment KredaE2E; do
+    zakres="HEAD --not rozwoj"
+    git -C "$r" rev-parse -q --verify rozwoj >/dev/null || zakres="-1 HEAD"
+    gitleaks git --redact --no-banner --log-level error --log-opts="$zakres" "$r" || { echo "sekret w $r"; return 1; }
+  done
+}
+krok "skan sekretów" sekrety
+
+if jest_serwer; then
+  cd "$KORZEN/KredaServer"
+  formatowanie() { local z; z=$(gofmt -l .); [ -z "$z" ] || { echo "Uruchom gofmt -w na: $z"; return 1; }; }
+  krok "serwer: gofmt" formatowanie
+  krok "serwer: go vet" go vet ./...
+  krok "serwer: golangci-lint" golangci-lint run --timeout 5m --allow-parallel-runners
+  krok "serwer: baza testowa" baza_istnieje
+  krok "serwer: go test -race" go test -race -count=1 -p 2 ./...
+else
+  echo "—     serwera w Go jeszcze nie ma, pomijam jego testy"
+fi
+
+cd "$KORZEN/KredaClient"
+krok "klient: paczki" paczki
+krok "klient: typy" npx tsc -b
+krok "klient: eslint" npm run lint
+if jq -e .scripts.test package.json >/dev/null; then krok "klient: testy jednostkowe" npm test; fi
+
+cd "$KORZEN/KredaE2E"
+krok "e2e: paczki" paczki
+krok "e2e: typy" npm run typy

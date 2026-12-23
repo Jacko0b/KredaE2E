@@ -1,0 +1,31 @@
+# Alarm z zewnątrz: działa także wtedy, gdy padnie cały komputer.
+name: Czuwanie
+on:
+  schedule: [{ cron: "17,47 * * * *" }]
+  workflow_dispatch:
+permissions: { issues: write }
+jobs:
+  puls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          gh issue list --label stan-maszyny --state open --json number,body,labels --jq '.[0]' > stan.json
+          nr=$(jq -r '.number // empty' stan.json)
+          [ -n "$nr" ] || { echo "Maszyna jeszcze nie działała."; exit 0; }
+          czas=$(jq -r .body stan.json | sed -n 's/^czas: //p' | tr -d '\r')
+          stan=$(jq -r .body stan.json | sed -n 's/^stan: //p' | tr -d '\r')
+          minuty=$(( ($(date +%s) - $(date -d "$czas" +%s)) / 60 ))
+          alarm=$(jq '[.labels[].name] | index("alarm") != null' stan.json)
+          echo "Ostatni znak życia: $minuty min temu, stan: $stan, alarm: $alarm"
+          if [ "$minuty" -lt 180 ] || [[ "$stan" == koniec* ]]; then
+            [ "$alarm" = true ] && gh issue edit "$nr" --remove-label alarm
+            exit 0
+          fi
+          [ "$alarm" = true ] && exit 0
+          gh label create alarm --color B60205 --force
+          gh issue edit "$nr" --add-label alarm
+          gh issue comment "$nr" --body "@${{ github.repository_owner }} ALARM: maszyna milczy od $((minuty / 60)) godzin. Ostatni stan: $stan. Sprawdź, czy komputer działa i czy jesteś na nim zalogowany(-a)."

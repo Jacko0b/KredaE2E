@@ -1,0 +1,11 @@
+{
+  "name": "kreda-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": { "typy": "tsc --noEmit" },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^22.15.17",
+    "typescript": "~5.8.3"
+  }
+}

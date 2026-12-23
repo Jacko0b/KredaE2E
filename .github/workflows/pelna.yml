@@ -1,0 +1,56 @@
+name: Pełne testy
+on:
+  push: { branches: [rozwoj] }
+  workflow_dispatch:
+  workflow_call:
+permissions: { contents: read }
+concurrency: { group: "pelna-${{ github.repository }}", cancel-in-progress: true }
+
+jobs:
+  testy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: { image: "mcr.microsoft.com/playwright:v1.66.1-noble", options: "--user root --shm-size=1g" }
+    services:
+      db:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: kreda, POSTGRES_PASSWORD: kreda }
+        options: --health-cmd "pg_isready -U kreda" --health-interval 3s --health-retries 20
+    env: { PGHOST: db, PGUSER: kreda, PGPASSWORD: kreda, HOME: /root }
+    steps:
+      - name: Poczekaj, aż wejdą zmiany we wszystkich repo
+        run: sleep 45
+      - name: Pobierz cztery repo
+        run: |
+          for r in KredaClient KredaServer KredaEnvironment KredaE2E; do
+            git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/$r.git"
+          done
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.5", cache: false }
+      - name: Narzędzia
+        run: |
+          apt-get update -q && apt-get install -yq --no-install-recommends postgresql-client jq build-essential
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b /usr/local/bin v2.16.0
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
+      - run: bash KredaE2E/bramka/pelna.sh
+
+  srodowisko:
+    name: docker compose z KredaEnvironment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: sleep 45
+      - name: Uruchom całość tak, jak zrobi to nowy programista
+        run: |
+          git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/KredaServer.git" sprawdz
+          [ -f sprawdz/go.mod ] || { echo "Serwera w Go jeszcze nie ma."; exit 0; }
+          git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/KredaEnvironment.git"
+          cd KredaEnvironment
+          grep -q "${{ github.repository_owner }}" .gitmodules || { echo "Środowisko nie wskazuje jeszcze na te repo."; exit 0; }
+          git submodule update --init --remote
+          docker compose up -d --build
+          for i in $(seq 60); do
+            curl -fsS localhost:5000/zdrowie && curl -fsS -o /dev/null localhost:8080 && exit 0
+            sleep 3
+          done
+          docker compose ps; docker compose logs --tail 80; exit 1

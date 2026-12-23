@@ -1,0 +1,14 @@
+# KredaE2E
+
+Testy całej aplikacji Kreda i bramka, przez którą przechodzi każda zmiana.
+
+Cztery repozytoria leżą obok siebie, a skrypty uruchamia się z katalogu nad nimi:
+
+```bash
+bash KredaE2E/bramka/szybka.sh                          # kontrola statyczna i testy jednostkowe
+bash KredaE2E/bramka/e2e.sh testy/start.spec.ts         # cała aplikacja i wybrany test
+bash KredaE2E/bramka/pelna.sh                           # wszystko, wymagane przed wejściem na „rozwoj”
+bash KredaE2E/bramka/aplikacja.sh                       # sama aplikacja, do klikania
+```
+
+Potrzebne są Go, Node, Postgres, golangci-lint i gitleaks. Zasady uruchamiania opisuje [UMOWA.md](UMOWA.md).

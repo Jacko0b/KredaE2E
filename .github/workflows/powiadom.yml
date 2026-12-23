@@ -1,0 +1,19 @@
+# Komentarz wpisuje bot, bo GitHub nie powiadamia o zdarzeniach wywołanych własnym kluczem.
+name: Powiadom
+on:
+  workflow_dispatch:
+    inputs:
+      tekst: { required: true, type: string }
+permissions: { issues: write }
+jobs:
+  komentarz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TEKST: ${{ inputs.tekst }}
+    steps:
+      - run: |
+          nr=$(gh issue list --label stan-maszyny --state open --json number --jq '.[0].number')
+          gh issue comment "$nr" --body "@${{ github.repository_owner }} $TEKST"
