@@ -1,8 +1,7 @@
 name: Pełne testy
+# Uruchamia je maszyna po każdym scaleniu, gdy zmiany są już we wszystkich czterech repo.
 on:
-  push: { branches: [rozwoj] }
   workflow_dispatch:
-  workflow_call:
 permissions: { contents: read }
 concurrency: { group: "pelna-${{ github.repository }}", cancel-in-progress: true }
 
@@ -18,8 +17,6 @@ jobs:
         options: --health-cmd "pg_isready -U kreda" --health-interval 3s --health-retries 20
     env: { PGHOST: db, PGUSER: kreda, PGPASSWORD: kreda, HOME: /root }
     steps:
-      - name: Poczekaj, aż wejdą zmiany we wszystkich repo
-        run: sleep 45
       - name: Pobierz cztery repo
         run: |
           for r in KredaClient KredaServer KredaEnvironment KredaE2E; do
@@ -39,7 +36,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: sleep 45
       - name: Uruchom całość tak, jak zrobi to nowy programista
         run: |
           git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/KredaServer.git" sprawdz
