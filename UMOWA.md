@@ -24,8 +24,10 @@ Dockerfile w KredaEnvironment:
 | `KREDA_STRONA` | folder zbudowanego klienta. Serwer wczytuje go przy starcie, a bez `index.html` nie startuje. |
 | `KREDA_ADRESY` | własne adresy strony, rozdzielone przecinkami, np. `https://kreda.example`. Tylko z nich serwer przyjmuje zmiany. Pusta znaczy `http://localhost:PORT`. |
 
-- Wszystkie poza `KREDA_ADRESY` są wymagane. Bez którejś serwer nie startuje i pisze, której brakuje.
+- Wszystkie poza `KREDA_ADRESY` są wymagane, a komendom wystarcza `KREDA_DANE`. Bez którejś serwer nie startuje i pisze, której brakuje.
 - Przy starcie sam wykonuje migracje. Pliki SQL są wbudowane w program.
+- `kreda konto NICK` zakłada konto, a `kreda haslo NICK` zmienia hasło i kończy sesje tej osoby. Hasło czytają z pierwszej linii
+  standardowego wejścia. Działają także przy uruchomionym serwerze, a po odmowie kończą się kodem innym niż 0.
 - `GET /zdrowie` zwraca 200 dopiero wtedy, gdy serwer może przyjmować ruch i ma połączenie z bazą.
 - Po SIGTERM kończy pracę w ciągu 5 sekund.
 - Testy Go nie używają `KREDA_DANE`. Każdy test bazy ma własny folder tymczasowy.

@@ -89,7 +89,7 @@ export async function czekajNa(adres: string, { proces, log }: ReturnType<typeof
   await expect
     .poll(async () => {
       if (zakonczony(proces)) return `proces się zakończył: ${log()}`;
-      return fetch(adres).then((r) => r.status, () => "jeszcze nie słucha");
+      return fetch(adres).then((r) => r.status, () => `jeszcze nie słucha: ${log()}`);
     })
     .toBe(200);
 }
