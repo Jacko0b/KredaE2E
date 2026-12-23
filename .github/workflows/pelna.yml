@@ -63,11 +63,8 @@ jobs:
     steps:
       - name: Uruchom całość tak, jak zrobi to nowy programista
         run: |
-          git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/KredaServer.git" sprawdz
-          [ -f sprawdz/go.mod ] || { echo "Serwera w Go jeszcze nie ma."; exit 0; }
           git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/KredaEnvironment.git"
           cd KredaEnvironment
-          grep -q "${{ github.repository_owner }}" .gitmodules || { echo "Środowisko nie wskazuje jeszcze na te repo."; exit 0; }
           git submodule update --init --remote
           docker compose up -d --build
           for i in $(seq 60); do
