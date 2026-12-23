@@ -14,16 +14,12 @@ krok "skan sekretów" sekrety
 krok "opisy: testy sprawdzania" node --test "$TU/opisy.test.mjs"
 krok "opisy plików" node "$TU/opisy.mjs"
 
-if jest_serwer; then
-  cd "$KORZEN/KredaServer"
-  formatowanie() { local z; z=$(gofmt -l .); [ -z "$z" ] || { echo "Uruchom gofmt -w na: $z"; return 1; }; }
-  krok "serwer: gofmt" formatowanie
-  krok "serwer: go vet" go vet ./...
-  krok "serwer: golangci-lint" golangci-lint run --timeout 5m --allow-parallel-runners
-  krok "serwer: go test -race" go test -race -count=1 -p 2 ./...
-else
-  echo "—     serwera w Go jeszcze nie ma, pomijam jego testy"
-fi
+cd "$KORZEN/KredaServer"
+formatowanie() { local z; z=$(gofmt -l .); [ -z "$z" ] || { echo "Uruchom gofmt -w na: $z"; return 1; }; }
+krok "serwer: gofmt" formatowanie
+krok "serwer: go vet" go vet ./...
+krok "serwer: golangci-lint" golangci-lint run --timeout 5m --allow-parallel-runners
+krok "serwer: go test -race" go test -race -count=1 -p 2 ./...
 
 cd "$KORZEN/KredaClient"
 krok "klient: paczki" paczki

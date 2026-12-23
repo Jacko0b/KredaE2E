@@ -9,6 +9,7 @@ bash KredaE2E/bramka/szybka.sh                          # kontrola statyczna i t
 bash KredaE2E/bramka/e2e.sh testy/start.spec.ts         # cała aplikacja i wybrany test
 bash KredaE2E/bramka/pelna.sh                           # wszystko, wymagane przed wejściem na „rozwoj”
 bash KredaE2E/bramka/aplikacja.sh                       # sama aplikacja, do klikania
+bash KredaE2E/bramka/buduj.sh FOLDER                    # gotowa Kreda: program i strona
 ```
 
 Potrzebne są Go, kompilator C, Node, golangci-lint i gitleaks. Zasady uruchamiania opisuje [UMOWA.md](UMOWA.md),
