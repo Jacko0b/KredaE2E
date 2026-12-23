@@ -1,3 +1,7 @@
+/**
+ * KRE-001: serwer w Go. Główny serwer i klienta uruchamia bramka/aplikacja.sh na czystej bazie.
+ * Testy restartu, CORS i SIGTERM budują ./cmd/kreda i uruchamiają własne kopie na wolnych portach.
+ */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -7,8 +11,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
-// KRE-001: serwer w Go. Główny serwer i klienta uruchamia bramka/aplikacja.sh na czystej bazie.
-// Testy restartu, CORS i SIGTERM budują ./cmd/kreda i uruchamiają własne kopie na wolnych portach.
 const KORZEN = process.env.KORZEN ?? resolve("..");
 const REPO_SERWERA = join(KORZEN, "KredaServer");
 const SERWER = `http://localhost:${process.env.PORT_SERWERA ?? 5100}`;

@@ -1,3 +1,4 @@
+/** Najprostszy test całości: strona startowa się otwiera i przyjmuje login. */
 import { expect, test } from "@playwright/test";
 
 test("strona startowa pozwala wpisać login", async ({ page }) => {
