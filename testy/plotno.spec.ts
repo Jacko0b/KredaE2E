@@ -230,31 +230,8 @@ test("rysowanie i gumka nie renderują ponownie komponentów Reacta", async ({ p
   }
 });
 
-test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek", async ({ page }) => {
-  test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1920, height: 1080 });
-  await otworzTablice(page);
-  await wybierz(page, "Ołówek");
-
-  const sesja = await page.context().newCDPSession(page);
-  const mysz = (type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number) =>
-    sesja.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1 });
-  const poczatki = Array.from({ length: 2000 }, (_, i) => ({ x: 200 + (i % 50) * 30, y: 150 + Math.floor(i / 50) * 20 }));
-  // Rząd naraz, bez czekania na każde zdarzenie z osobna: kolejność zostaje, a całość trwa sekundy zamiast minut.
-  for (let rzad = 0; rzad < poczatki.length; rzad += 50) {
-    await Promise.all(
-      poczatki.slice(rzad, rzad + 50).flatMap(({ x, y }) => [
-        mysz("mousePressed", x, y),
-        mysz("mouseMoved", x + 11, y + 8),
-        mysz("mouseMoved", x + 22, y),
-        mysz("mouseReleased", x + 22, y),
-      ]),
-    );
-  }
-  for (const { x, y } of [poczatki[0], poczatki[1024], poczatki[1999]]) await oczekujKreski(page, { x: x + 11, y: y + 8 });
-
-  await page.mouse.move(200, 990);
-  await page.mouse.down();
+// Zbiera czasy między klatkami od wywołania do `zakoncz`.
+async function mierzKlatki(page: Page): Promise<{ zakoncz: () => Promise<number[]> }> {
   await page.evaluate(() => {
     const okno = window as unknown as { odstepy: number[]; mierz: boolean };
     okno.odstepy = [];
@@ -267,18 +244,75 @@ test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek", async (
     };
     requestAnimationFrame(klatka);
   });
-  for (let i = 1; i <= 120; i++) await page.mouse.move(200 + i * 12, 990 + (i % 2) * 20);
-  const odstepy = await page.evaluate(() => {
-    const okno = window as unknown as { odstepy: number[]; mierz: boolean };
-    okno.mierz = false;
-    return okno.odstepy;
-  });
-  await page.mouse.up();
+  return {
+    zakoncz: () =>
+      page.evaluate(() => {
+        const okno = window as unknown as { odstepy: number[]; mierz: boolean };
+        okno.mierz = false;
+        return okno.odstepy;
+      }),
+  };
+}
 
+// Klatka przy 60 na sekundę trwa 16,7 ms. Pojedyncze spóźnienia zdarzają się na obciążonej maszynie.
+function oczekujPlynnosci(odstepy: number[]) {
   expect(odstepy.length).toBeGreaterThan(60);
-  // Klatka przy 60 na sekundę trwa 16,7 ms. Pojedyncze spóźnienia zdarzają się na obciążonej maszynie.
   const spoznione = odstepy.filter((ms) => ms > 25).length;
   expect(spoznione / odstepy.length, `spóźnione klatki: ${spoznione} z ${odstepy.length}`).toBeLessThan(0.05);
+}
+
+/**
+ * Rysuje krótkie fale po 40 ruchów, co drugą penem: tyle, że narysowanie wszystkich od nowa trwa dużo dłużej niż klatka.
+ * Zdarzenia powstają w stronie, bo wysłanie tylu z testu trwałoby minuty. To tylko tło pomiaru, a nie to, co mierzymy.
+ */
+async function narysujFale(page: Page, poczatki: Punkt[]) {
+  await page.evaluate((poczatki) => {
+    const { width, height } = document.documentElement.getBoundingClientRect();
+    const cel = document.elementFromPoint(width / 2, height / 2)!;
+    poczatki.forEach(({ x, y }, i) => {
+      const zdarzenie = (typ: string, krok: number, coalescedEvents: PointerEvent[] = []) =>
+        new PointerEvent(typ, {
+          pointerId: 1, // mysz: jedyny wskaźnik, który przeglądarka zna bez prawdziwego dotknięcia
+          pointerType: i % 2 ? "pen" : "mouse",
+          pressure: 0.3 + 0.7 * Math.abs(Math.sin(krok / 5)),
+          clientX: x + krok,
+          clientY: y + 8 * Math.sin(krok / 3),
+          bubbles: true,
+          coalescedEvents,
+        });
+      const ruchy = Array.from({ length: 40 }, (_, krok) => zdarzenie("pointermove", krok + 1));
+      cel.dispatchEvent(zdarzenie("pointerdown", 0));
+      cel.dispatchEvent(zdarzenie("pointermove", 40, ruchy));
+      cel.dispatchEvent(zdarzenie("pointerup", 40));
+    });
+  }, poczatki);
+}
+
+test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także po puszczeniu", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await otworzTablice(page);
+  await wybierz(page, "Ołówek");
+
+  const poczatki = Array.from({ length: 2000 }, (_, i) => ({ x: 200 + (i % 50) * 30, y: 150 + Math.floor(i / 50) * 20 }));
+  await narysujFale(page, poczatki);
+  for (const { x, y } of [poczatki[0], poczatki[1025], poczatki[1999]]) await oczekujKreski(page, { x: x + 9, y });
+
+  // Pod kreskami i na skos przez wszystkie.
+  for (const [od, krok] of [
+    [{ x: 200, y: 990 }, { x: 12, y: 0 }],
+    [{ x: 190, y: 140 }, { x: 12.5, y: 6.7 }],
+  ]) {
+    await page.mouse.move(od.x, od.y);
+    await page.mouse.down();
+    const rysowanie = await mierzKlatki(page);
+    for (let i = 1; i <= 120; i++) await page.mouse.move(od.x + i * krok.x, od.y + i * krok.y + (i % 2) * 20);
+    oczekujPlynnosci(await rysowanie.zakoncz());
+
+    const puszczenie = await mierzKlatki(page);
+    await page.mouse.up();
+    for (let i = 0; i < 5; i++) await dwieKlatki(page);
+    expect(Math.max(...(await puszczenie.zakoncz())), "najdłuższa klatka po puszczeniu").toBeLessThan(50);
+  }
   await oczekujKreski(page, { x: 800, y: 1000 });
 });
 
