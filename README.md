@@ -11,5 +11,5 @@ bash KredaE2E/bramka/pelna.sh                           # wszystko, wymagane prz
 bash KredaE2E/bramka/aplikacja.sh                       # sama aplikacja, do klikania
 ```
 
-Potrzebne są Go, Node, Postgres, golangci-lint i gitleaks. Zasady uruchamiania opisuje [UMOWA.md](UMOWA.md),
+Potrzebne są Go, kompilator C, Node, golangci-lint i gitleaks. Zasady uruchamiania opisuje [UMOWA.md](UMOWA.md),
 a to, czego bramka pilnuje poza testami, [uruchamianie.md](https://github.com/Jacko0b/KredaEnvironment/blob/rozwoj/docs/uruchamianie.md#bramka).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Uruchamia całą aplikację na czystej bazie, wykonuje podane polecenie i wszystko zatrzymuje.
+# Uruchamia całą aplikację na czystych danych, wykonuje podane polecenie i wszystko zatrzymuje.
 #   bash KredaE2E/bramka/aplikacja.sh node skrypt.mjs
 # Bez polecenia aplikacja działa do przerwania (Ctrl+C). Adresy: http://localhost:$PORT_KLIENTA i :$PORT_SERWERA.
 . "$(dirname "$0")/wspolne.sh"
@@ -17,14 +17,18 @@ czekaj_na() { # adres, nazwa, pid, log
   echo "BŁĄD  $2 nie wstaje pod $1"; tail -40 "$4"; exit 1
 }
 
+usun_dane() { # folder założy serwer; realpath, bo ścieżka z ".." też może zaczynać się od /tmp/
+  [[ $(realpath -m -- "$KREDA_DANE") == /tmp/* ]] || { echo "KREDA_DANE musi leżeć w /tmp/, a to $KREDA_DANE"; return 1; }
+  rm -rf -- "$KREDA_DANE"
+}
+
 for port in $PORT_SERWERA $PORT_KLIENTA; do
   (echo > "/dev/tcp/127.0.0.1/$port") 2>/dev/null && { echo "BŁĄD  port $port jest zajęty przez inną kopię aplikacji"; exit 1; }
 done
 
 if jest_serwer; then
-  czysta_baza() { psql -d postgres -c "drop database if exists \"$BAZA\" with (force)" -c "create database \"$BAZA\""; }
-  krok "czysta baza" czysta_baza
-  (cd KredaServer && krok "serwer: build" go build -o "$WYNIKI/kreda-serwer" ./cmd/kreda) || exit 1
+  krok "czyste dane" usun_dane
+  (cd KredaServer && krok "serwer: build" sh buduj.sh "$WYNIKI/kreda-serwer") || exit 1
   PORT=$PORT_SERWERA DOZWOLONE_ZRODLA=http://localhost:$PORT_KLIENTA \
     setsid "$WYNIKI/kreda-serwer" > "$WYNIKI/serwer.log" 2>&1 &
   pidy+=($!); czekaj_na "http://localhost:$PORT_SERWERA/zdrowie" "serwer" $! "$WYNIKI/serwer.log"
