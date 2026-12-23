@@ -11,7 +11,7 @@ Bramka uruchamia aplikację według tej umowy. Zmiana umowy wymaga zmiany `bramk
 | Zmienna | Znaczenie |
 |---|---|
 | `PORT` | port HTTP i WebSocket |
-| `KREDA_DANE` | folder danych z bazą `kreda.db`. Brakujący folder serwer tworzy z prawami tylko dla siebie. |
+| `KREDA_DANE` | folder danych z bazą `kreda.db`. Brakujący folder serwer tworzy z prawami tylko dla siebie. Gdy istniejący jest dostępny dla innych użytkowników, serwer nie startuje. |
 | `DOZWOLONE_ZRODLA` | adresy klienta dla CORS i WebSocket, rozdzielone przecinkami |
 
 - Wszystkie są wymagane. Bez którejś serwer nie startuje i pisze, której brakuje.
