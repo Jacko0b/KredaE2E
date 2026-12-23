@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
   CIASTECZKO, HASLO, katalogTymczasowy, komenda, logowanie, nowaOsoba, nowyNick, SERWER, sesja, sprzatajPoTestach, status,
-  uruchom, utworzTablice, zalogujPrzegladarke,
+  uruchom, utworzTablice, widacTablice, zalogujPrzegladarke,
 } from "./kreda";
 
 sprzatajPoTestach();
@@ -135,12 +135,6 @@ async function wpiszDane(page: Page, nick: string) {
   await page.getByLabel("Nick").fill(nick);
   await page.getByLabel("Hasło").fill(HASLO);
   await page.getByRole("button", { name: "Zaloguj się" }).click();
-}
-
-async function widacTablice(page: Page, adres: string) {
-  await expect(page.getByRole("img", { name: "Pencil" })).toBeVisible();
-  await expect(page.getByText("Tablica bez nazwy")).toBeVisible();
-  await expect(page).toHaveURL(adres);
 }
 
 test("logowanie, nowa tablica, odświeżenie, powrót z listy i wylogowanie w przeglądarce", async ({ page }) => {
