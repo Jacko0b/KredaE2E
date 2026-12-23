@@ -28,6 +28,12 @@ async function wybierz(page: Page, nazwa: "Ołówek" | "Gumka") {
   await dwieKlatki(page);
 }
 
+async function wybierzKolor(page: Page, nazwa: string) {
+  await page.getByRole("button", { name: "Ołówek" }).hover();
+  await page.getByRole("button", { name: nazwa }).click();
+  await wybierz(page, "Ołówek");
+}
+
 async function dwieKlatki(page: Page) {
   await page.evaluate(() => new Promise((dalej) => requestAnimationFrame(() => requestAnimationFrame(dalej))));
 }
@@ -65,6 +71,21 @@ async function przekroj(page: Page, { x, y }: Punkt, polowa = 15): Promise<{ gru
     },
     { dane: obraz.toString("base64"), gora: y - polowa, wysokosc: 2 * polowa },
   );
+}
+
+/** Różne kolory pikseli w podanym fragmencie ekranu, każdy raz, jako „r,g,b”. */
+async function odcienie(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<string[]> {
+  const obraz = await page.screenshot({ clip });
+  return page.evaluate(async (dane) => {
+    const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
+    const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
+    const plotno = new OffscreenCanvas(bitmapa.width, bitmapa.height).getContext("2d")!;
+    plotno.drawImage(bitmapa, 0, 0);
+    const piksele = plotno.getImageData(0, 0, bitmapa.width, bitmapa.height).data;
+    const kolory = new Set<string>();
+    for (let i = 0; i < piksele.length; i += 4) kolory.add(piksele.slice(i, i + 3).join());
+    return [...kolory];
+  }, obraz.toString("base64"));
 }
 
 async function oczekujKreski(page: Page, ...punkty: Punkt[]) {
@@ -314,6 +335,83 @@ test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także p
     expect(Math.max(...(await puszczenie.zakoncz())), "najdłuższa klatka po puszczeniu").toBeLessThan(50);
   }
   await oczekujKreski(page, { x: 800, y: 1000 });
+});
+
+/**
+ * Pismo penem o 2000 punktach, a potem 120 klatek dalszego pisania. Zdarzenia powstają w stronie, bo test nie nadąża
+ * wysyłać ich tak gęsto jak tablet: osiem punktów na klatkę to 480 na sekundę.
+ */
+async function piszPenemPrzez120Klatek(page: Page) {
+  await page.evaluate(async () => {
+    const cel = document.elementFromPoint(innerWidth / 2, innerHeight / 2)!;
+    // Wiersze pętelek, co 3 piksele punkt.
+    const zdarzenie = (typ: string, i: number, coalescedEvents: PointerEvent[] = []) =>
+      new PointerEvent(typ, {
+        pointerId: 1, // mysz: jedyny wskaźnik, który przeglądarka zna bez prawdziwego dotknięcia
+        pointerType: "pen",
+        pressure: 0.5 + 0.4 * Math.sin(i / 9),
+        clientX: 200 + ((i * 2) % 1500) + 10 * Math.cos(i / 4),
+        clientY: 200 + 60 * Math.floor((i * 2) / 1500) + 15 * Math.sin(i / 4),
+        bubbles: true,
+        coalescedEvents,
+      });
+    const ruch = (od: number, ile: number) =>
+      cel.dispatchEvent(zdarzenie("pointermove", od, Array.from({ length: ile }, (_, i) => zdarzenie("pointermove", od + i))));
+    cel.dispatchEvent(zdarzenie("pointerdown", 0));
+    ruch(1, 2000);
+    for (let klatka = 0; klatka < 120; klatka++) {
+      await new Promise(requestAnimationFrame);
+      ruch(2001 + klatka * 8, 8);
+    }
+    cel.dispatchEvent(zdarzenie("pointerup", 2961));
+  });
+}
+
+for (const kolor of ["Czarny", "Fioletowy półprzezroczysty"]) {
+  test(`długa kreska penem nie gubi klatek w trakcie rysowania, kolor: ${kolor}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await otworzTablice(page);
+    await wybierzKolor(page, kolor);
+
+    const rysowanie = await mierzKlatki(page);
+    await piszPenemPrzez120Klatek(page);
+
+    oczekujPlynnosci(await rysowanie.zakoncz());
+  });
+}
+
+test("półprzezroczysta kreska penem ma na całej długości jeden odcień", async ({ page }) => {
+  await otworzTablice(page);
+  await wybierzKolor(page, "Fioletowy półprzezroczysty");
+  const sesja = await page.context().newCDPSession(page);
+
+  // Punkty leżą gęsto, więc części linii mocno na siebie zachodzą, a jest ich tyle, że linia powstaje w porcjach.
+  await pen(sesja, "mousePressed", { x: 300, y: 310 }, 1);
+  for (let x = 301; x <= 800; x++) await pen(sesja, "mouseMoved", { x, y: 310 }, x % 2 ? 1 : 0.8);
+  await dwieKlatki(page);
+  expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "w trakcie").toEqual(["230,204,230"]);
+
+  await pen(sesja, "mouseReleased", { x: 800, y: 310 }, 0);
+  await dwieKlatki(page);
+  expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "po puszczeniu").toEqual(["230,204,230"]);
+});
+
+test("kolor można wybrać samą klawiaturą", async ({ page }) => {
+  await otworzTablice(page);
+  const czerwony = page.getByRole("button", { name: "Czerwony" });
+  const panel = page.locator("#Panel");
+  await expect(panel).toHaveCSS("opacity", "0");
+
+  while (!(await page.getByRole("button", { name: "Ołówek" }).evaluate((e) => e === document.activeElement))) {
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("Tab"); // Czarny
+  await page.keyboard.press("Tab");
+  await expect(czerwony).toBeFocused();
+  await expect(panel).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+
+  await expect(czerwony).toHaveAttribute("aria-pressed", "true");
 });
 
 test("docs/przegladarka.md opisuje, jak dodać rodzaj elementu i narzędzie", () => {
