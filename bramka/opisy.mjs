@@ -27,7 +27,7 @@ const KOMENTARZE = {
 const MUSI_STAC_WCZESNIEJ = /^(#!.*|\/\/go:build .*|---|@charset .*|\s*)\n/;
 // Komentarz z poleceniem dla narzędzia nie mówi, po co jest plik.
 const POLECENIE = /^\/?\s*(<reference|@ts-|eslint-|stylelint-|shellcheck |yaml-language-server|go:)/;
-const GENEROWANY = /^(\/\/|--|#|\/\*) Code generated .* DO NOT EDIT\./m;
+const GENEROWANY = /^(\/\/|--|#|\/\*) Code generated .* DO NOT EDIT\./;
 
 export function maOpis(nazwa, tresc) {
   let reszta = tresc.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
@@ -37,8 +37,15 @@ export function maOpis(nazwa, tresc) {
   return /\p{L}+\s+\p{L}+/u.test(tekst) && !POLECENIE.test(tekst.trim());
 }
 
-export function jestGenerowany(tresc) {
-  return GENEROWANY.test(tresc);
+// Nagłówek generatora liczy się tylko nad kodem, tak jak w Go.
+export function jestGenerowany(nazwa, tresc) {
+  let reszta = tresc.trimStart();
+  let komentarz;
+  while ((komentarz = reszta.match(KOMENTARZE[extname(nazwa)])?.[0])) {
+    if (GENEROWANY.test(komentarz)) return true;
+    reszta = reszta.slice(komentarz.length).trimStart();
+  }
+  return false;
 }
 
 // Git pomija paczki i wyniki budowania z .gitignore, a pokazuje też pliki jeszcze niezapisane w commicie.
@@ -53,7 +60,7 @@ function plikiZrodlowe(repo) {
 function sprawdz() {
   const bezOpisu = REPO.flatMap(plikiZrodlowe).filter((plik) => {
     const tresc = readFileSync(plik, "utf8");
-    return !jestGenerowany(tresc) && !maOpis(plik, tresc);
+    return !jestGenerowany(plik, tresc) && !maOpis(plik, tresc);
   });
   if (bezOpisu.length === 0) return;
   console.error("Te pliki nie zaczynają się opisem, po co są:");
