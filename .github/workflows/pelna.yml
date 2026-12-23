@@ -1,3 +1,4 @@
+# Pełne testy całości na czystym komputerze: bramka, znane luki w bibliotekach i start przez docker compose.
 name: Pełne testy
 # Uruchamia je maszyna po każdym scaleniu, gdy zmiany są już we wszystkich czterech repo.
 on:
@@ -31,6 +32,30 @@ jobs:
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
       - run: bash KredaE2E/bramka/pelna.sh
 
+  luki:
+    name: Znane luki w bibliotekach
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Pobierz repo z bibliotekami
+        run: |
+          for r in KredaClient KredaServer KredaE2E; do
+            git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/$r.git"
+          done
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.27.5", cache: false }
+      - name: Go
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        working-directory: KredaServer
+      - name: npm klienta
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
+        working-directory: KredaClient
+      - name: npm KredaE2E
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
+        working-directory: KredaE2E
+
   srodowisko:
     name: docker compose z KredaEnvironment
     runs-on: ubuntu-24.04
@@ -38,11 +63,8 @@ jobs:
     steps:
       - name: Uruchom całość tak, jak zrobi to nowy programista
         run: |
-          git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/KredaServer.git" sprawdz
-          [ -f sprawdz/go.mod ] || { echo "Serwera w Go jeszcze nie ma."; exit 0; }
           git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/KredaEnvironment.git"
           cd KredaEnvironment
-          grep -q "${{ github.repository_owner }}" .gitmodules || { echo "Środowisko nie wskazuje jeszcze na te repo."; exit 0; }
           git submodule update --init --remote
           docker compose up -d --build
           for i in $(seq 60); do

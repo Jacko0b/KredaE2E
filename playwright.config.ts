@@ -1,6 +1,6 @@
+/** Ustawienia Playwright dla testów całej aplikacji. Aplikację uruchamia bramka/aplikacja.sh, dlatego nie ma tu webServer. */
 import { defineConfig, devices } from "@playwright/test";
 
-// Aplikację uruchamia bramka/aplikacja.sh, dlatego nie ma tu webServer.
 export default defineConfig({
   testDir: "testy",
   outputDir: ".wyniki/playwright",

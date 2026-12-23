@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Szybki zestaw: sekrety, statyczna kontrola i testy jednostkowe. Około minuty.
+# Szybki zestaw: sekrety, opisy plików, statyczna kontrola i testy jednostkowe. Około minuty.
 . "$(dirname "$0")/wspolne.sh"
 
 sekrety() {
@@ -11,6 +11,8 @@ sekrety() {
   done
 }
 krok "skan sekretów" sekrety
+krok "opisy: testy sprawdzania" node --test "$TU/opisy.test.mjs"
+krok "opisy plików" node "$TU/opisy.mjs"
 
 if jest_serwer; then
   cd "$KORZEN/KredaServer"
