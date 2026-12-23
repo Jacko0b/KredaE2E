@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
-import { KORZEN } from "./kreda";
+import { KORZEN, zalogujPrzegladarke } from "./kreda";
 
 type Punkt = { x: number; y: number };
 
@@ -14,9 +14,9 @@ type Punkt = { x: number; y: number };
 test.use({ trace: "off" });
 
 async function otworzTablice(page: Page) {
+  await zalogujPrzegladarke(page);
   await page.goto("/");
-  await page.getByPlaceholder("Wprowadź login").fill("Ala");
-  await page.getByRole("button", { name: "Potwierdź" }).click();
+  await page.getByRole("button", { name: "Nowa tablica" }).click();
   await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
 }
 
