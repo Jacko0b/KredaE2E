@@ -84,6 +84,15 @@ test("pod jednym adresem działa strona, utworzenie tablicy i odświeżenie jej 
   expect(obce, "żądania pod inny adres").toEqual([]);
 });
 
+test("ekran logowania nie pyta obcych adresów, a w konsoli jest tylko odmowa braku sesji", async ({ page }) => {
+  const { bledy, obce } = zbierzBledy(page);
+  await page.goto(`${SERWER}/`);
+  await expect(page.getByRole("button", { name: "Zaloguj się" })).toBeVisible();
+
+  await expect.poll(() => bledy, "błędy w konsoli").toEqual([expect.stringMatching(/ 401 .*\/api\/tablice$/)]);
+  expect(obce, "żądania pod inny adres").toEqual([]);
+});
+
 test("nieznany adres bez kropki oddaje index.html, a brakujący plik i nieznane API dają 404", async () => {
   const korzen = katalogTymczasowy();
   folderStrony({ "tajne.txt": "poza-folderem-strony" }, korzen);
