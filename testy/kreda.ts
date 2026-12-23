@@ -2,13 +2,14 @@
  * Wspólne dla testów, które budują ./cmd/kreda i uruchamiają własne kopie serwera na wolnych portach.
  * Każdy plik testów, który je uruchamia, wywołuje raz sprzatajPoTestach().
  */
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 export const KORZEN = process.env.KORZEN ?? resolve("..");
 export const REPO_SERWERA = join(KORZEN, "KredaServer");
@@ -88,7 +89,7 @@ export async function czekajNa(adres: string, { proces, log }: ReturnType<typeof
   await expect
     .poll(async () => {
       if (zakonczony(proces)) return `proces się zakończył: ${log()}`;
-      return fetch(adres).then((r) => r.status, () => "jeszcze nie słucha");
+      return fetch(adres).then((r) => r.status, () => `jeszcze nie słucha: ${log()}`);
     })
     .toBe(200);
 }
@@ -126,14 +127,77 @@ export async function uruchom({
   return { ...start, adres, port };
 }
 
-export async function utworzTablice(adres: string, origin = adres): Promise<string> {
-  const odp = await fetch(`${adres}/api/tablice`, { method: "POST", headers: { Origin: origin } });
+// Konta. Komendy wykonuje ten sam program, który bramka uruchomiła, a dostają tylko folder danych.
+export const HASLO = "Zielona-tablica-7319";
+export const CIASTECZKO = "__Host-kreda";
+
+export const nowyNick = () => `os${randomUUID().slice(0, 8)}`;
+
+export function komenda(polecenie: "konto" | "haslo", nick: string, haslo: string, dane = process.env.KREDA_DANE): string {
+  const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
+  const wynik = spawnSync(program, [polecenie, nick], {
+    input: `${haslo}\n`,
+    env: { PATH: process.env.PATH, KREDA_DANE: dane },
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  const wypisane = `${wynik.stdout}${wynik.stderr}`;
+  expect(wynik.status, `kreda ${polecenie}: ${wypisane}`).toBe(0);
+  return wypisane;
+}
+
+export function logowanie(adres: string, nick: string, haslo: string, origin = adres): Promise<Response> {
+  return fetch(`${adres}/api/logowanie`, {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ nick, haslo }),
+  });
+}
+
+// Loguje i zwraca zawartość nagłówka Cookie dla kolejnych żądań.
+export async function sesja(adres: string, nick: string, haslo = HASLO, origin = adres): Promise<string> {
+  const odp = await logowanie(adres, nick, haslo, origin);
+  expect(odp.ok, `logowanie: ${odp.status}`).toBe(true);
+  const ciasteczko = odp.headers.getSetCookie().find((c) => c.startsWith(`${CIASTECZKO}=`));
+  expect(ciasteczko, `ciasteczko ${CIASTECZKO}`).toBeDefined();
+  return ciasteczko!.split(";")[0];
+}
+
+export async function nowaOsoba(adres: string, { dane = process.env.KREDA_DANE, origin = adres } = {}) {
+  const nick = nowyNick();
+  komenda("konto", nick, HASLO, dane);
+  return { nick, cookie: await sesja(adres, nick, HASLO, origin) };
+}
+
+/**
+ * Zakłada konto komendą i loguje przeglądarkę. Strona /zdrowie ma ten sam adres co aplikacja, ale jej nie
+ * uruchamia, więc test sam decyduje, który ekran otworzy jako zalogowana osoba.
+ */
+export async function zalogujPrzegladarke(page: Page, adres = SERWER): Promise<string> {
+  const nick = nowyNick();
+  komenda("konto", nick, HASLO);
+  await page.goto(`${adres}/zdrowie`);
+  const zalogowano = await page.evaluate(
+    async (dane) =>
+      (await fetch("/api/logowanie", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(dane),
+      })).ok,
+    { nick, haslo: HASLO },
+  );
+  expect(zalogowano, "logowanie w przeglądarce").toBe(true);
+  return nick;
+}
+
+export async function utworzTablice(adres: string, cookie: string, origin = adres): Promise<string> {
+  const odp = await fetch(`${adres}/api/tablice`, { method: "POST", headers: { Origin: origin, Cookie: cookie } });
   expect(odp.status).toBe(200);
   const id: unknown = await odp.json();
   expect(id).toEqual(expect.stringMatching(UUID));
   return id as string;
 }
 
-export async function status(adres: string, id: string): Promise<number> {
-  return (await fetch(`${adres}/api/tablice/${id}`)).status;
+export async function status(adres: string, id: string, cookie: string): Promise<number> {
+  return (await fetch(`${adres}/api/tablice/${id}`, { headers: { Cookie: cookie } })).status;
 }

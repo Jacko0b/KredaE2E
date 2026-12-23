@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { expect, type Page, test } from "@playwright/test";
 import {
-  czekajNa, folderStrony, sprzatajPoTestach, katalogTymczasowy, KORZEN, SERWER, uruchom, utworzTablice, UUID, wolnyPort, wystartuj,
+  czekajNa, folderStrony, nowaOsoba, sprzatajPoTestach, katalogTymczasowy, KORZEN, SERWER, status, uruchom, utworzTablice, UUID,
+  wolnyPort, wystartuj, zalogujPrzegladarke,
 } from "./kreda";
 
 sprzatajPoTestach();
@@ -63,13 +64,13 @@ function zbierzBledy(page: Page) {
 test("pod jednym adresem działa strona, utworzenie tablicy i odświeżenie jej adresu, bez błędów w konsoli", async ({
   page,
 }) => {
+  await zalogujPrzegladarke(page);
   const { bledy, obce } = zbierzBledy(page);
   const start = await page.goto(`${SERWER}/`);
   expect(start?.headers()["content-security-policy"], "włączone Content-Security-Policy").toBeTruthy();
 
-  await page.getByPlaceholder("Wprowadź login").fill("Ala");
-  await page.getByRole("button", { name: "Potwierdź" }).click();
-  await page.waitForURL((url) => url.pathname.startsWith("/whiteboards/"));
+  await page.getByRole("button", { name: "Nowa tablica" }).click();
+  await page.waitForURL((url) => url.pathname.startsWith("/tablica/"));
   expect(new URL(page.url()).pathname.split("/")[2]).toMatch(UUID);
   await expect(page.getByRole("img", { name: "Pencil" })).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -83,6 +84,15 @@ test("pod jednym adresem działa strona, utworzenie tablicy i odświeżenie jej 
   expect(obce, "żądania pod inny adres").toEqual([]);
 });
 
+test("ekran logowania nie pyta obcych adresów, a w konsoli jest tylko odmowa braku sesji", async ({ page }) => {
+  const { bledy, obce } = zbierzBledy(page);
+  await page.goto(`${SERWER}/`);
+  await expect(page.getByRole("button", { name: "Zaloguj się" })).toBeVisible();
+
+  await expect.poll(() => bledy, "błędy w konsoli").toEqual([expect.stringMatching(/ 401 .*\/api\/tablice$/)]);
+  expect(obce, "żądania pod inny adres").toEqual([]);
+});
+
 test("nieznany adres bez kropki oddaje index.html, a brakujący plik i nieznane API dają 404", async () => {
   const korzen = katalogTymczasowy();
   folderStrony({ "tajne.txt": "poza-folderem-strony" }, korzen);
@@ -92,7 +102,7 @@ test("nieznany adres bez kropki oddaje index.html, a brakujący plik i nieznane 
   );
   const { adres } = await uruchom({ strona });
 
-  for (const sciezka of ["/", "/whiteboards/abc", "/nie/ma/takiego?x=a.b"]) {
+  for (const sciezka of ["/", "/tablica/abc", "/nie/ma/takiego?x=a.b"]) {
     const odp = await pobierz(adres, sciezka);
     expect(odp.status, sciezka).toBe(200);
     expect(odp.tresc.toString(), sciezka).toContain("<title>Kreda test</title>");
@@ -114,7 +124,7 @@ test("plik ze skrótem w nazwie przeglądarka trzyma długo, a index.html i plik
   expect(skrypt.status).toBe(200);
   expect(czasPamietania(skrypt), "plik ze skrótem").toBeGreaterThanOrEqual(30 * 24 * 3600);
 
-  for (const sciezka of ["/", "/index.html", "/whiteboards/abc"]) {
+  for (const sciezka of ["/", "/index.html", "/tablica/abc"]) {
     const odp = await pobierz(SERWER, sciezka);
     // index.html może też przekierowywać na "/", byle nie na długo.
     expect(czasPamietania(odp), sciezka).toBe(0);
@@ -142,7 +152,7 @@ test("serwer kompresuje kod strony dla przeglądarki, która to przyjmuje", asyn
 });
 
 test("każda odpowiedź ma nagłówki bezpieczeństwa, a polityka treści dopuszcza tylko własne źródło", async () => {
-  for (const sciezka of ["/", "/whiteboards/abc", await skryptStrony(), "/zdrowie", "/api/nie-ma"]) {
+  for (const sciezka of ["/", "/tablica/abc", await skryptStrony(), "/zdrowie", "/api/nie-ma"]) {
     const { naglowki } = await pobierz(SERWER, sciezka);
     expect(naglowki["x-content-type-options"], sciezka).toBe("nosniff");
     expect(naglowki["referrer-policy"], sciezka).toBe("no-referrer");
@@ -161,19 +171,21 @@ test("każda odpowiedź ma nagłówki bezpieczeństwa, a polityka treści dopusz
   }
 });
 
-async function zmiana(adres: string, origin: string, metoda = "POST") {
-  return pobierz(adres, "/api/tablice", { Origin: origin, "Content-Length": "0" }, metoda);
+// Żądanie z ważną sesją, więc odmowa może wynikać tylko z adresu strony.
+async function zmiana(adres: string, cookie: string, origin: string, metoda = "POST") {
+  return pobierz(adres, "/api/tablice", { Origin: origin, Cookie: cookie, "Content-Length": "0" }, metoda);
 }
 
 test("bez KREDA_ADRESY zmiany przechodzą tylko z http://localhost:PORT", async () => {
   const { adres, port } = await uruchom();
-  await utworzTablice(adres);
+  const { cookie } = await nowaOsoba(adres);
+  await utworzTablice(adres, cookie);
 
   const obce = ["http://obcy.test", "null", `http://127.0.0.1:${port}`, `https://localhost:${port}`, `${adres}.obcy.test`];
   for (const origin of obce) {
-    expect((await zmiana(adres, origin)).status, origin).toBe(403);
+    expect((await zmiana(adres, cookie, origin)).status, origin).toBe(403);
     for (const metoda of ["PUT", "PATCH", "DELETE"]) {
-      expect((await zmiana(adres, origin, metoda)).status, `${metoda} ${origin}`).toBeGreaterThanOrEqual(400);
+      expect((await zmiana(adres, cookie, origin, metoda)).status, `${metoda} ${origin}`).toBeGreaterThanOrEqual(400);
     }
   }
 
@@ -184,7 +196,7 @@ test("bez KREDA_ADRESY zmiany przechodzą tylko z http://localhost:PORT", async 
     { Origin: "http://obcy.test", "Access-Control-Request-Method": "POST" },
     "OPTIONS",
   );
-  for (const odp of [preflight, await zmiana(adres, adres), await zmiana(adres, "http://obcy.test")]) {
+  for (const odp of [preflight, await zmiana(adres, cookie, adres), await zmiana(adres, cookie, "http://obcy.test")]) {
     expect(Object.keys(odp.naglowki).filter((n) => n.startsWith("access-control-"))).toEqual([]);
   }
 });
@@ -192,10 +204,11 @@ test("bez KREDA_ADRESY zmiany przechodzą tylko z http://localhost:PORT", async 
 test("lista w KREDA_ADRESY zastępuje adres domyślny", async () => {
   const { adres } = await uruchom({ adresy: "https://tablica.example.test,http://druga.example.test" });
 
-  await utworzTablice(adres, "https://tablica.example.test");
-  await utworzTablice(adres, "http://druga.example.test");
+  const { cookie } = await nowaOsoba(adres, { origin: "https://tablica.example.test" });
+  await utworzTablice(adres, cookie, "https://tablica.example.test");
+  await utworzTablice(adres, cookie, "http://druga.example.test");
   for (const origin of [adres, "http://tablica.example.test", "http://obcy.test"]) {
-    expect((await zmiana(adres, origin)).status, origin).toBe(403);
+    expect((await zmiana(adres, cookie, origin)).status, origin).toBe(403);
   }
 });
 
@@ -228,6 +241,7 @@ test("w trybie programisty Vite przekazuje /api do serwera na PORT_SERWERA", asy
   );
   await czekajNa(vite, dev);
 
-  const id = await utworzTablice(vite);
-  expect((await fetch(`http://localhost:${port}/api/tablice/${id}`)).status).toBe(200);
+  const { cookie } = await nowaOsoba(vite);
+  const id = await utworzTablice(vite, cookie);
+  expect(await status(`http://localhost:${port}`, id, cookie)).toBe(200);
 });

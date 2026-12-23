@@ -9,8 +9,8 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
-  folderStrony, katalogTymczasowy, sprzatajPoTestach, REPO_SERWERA, SERWER, status, uruchom, utworzTablice, wolnyPort, wystartuj,
-  zakoncz, zakonczony, zbuduj,
+  folderStrony, katalogTymczasowy, nowaOsoba, sprzatajPoTestach, REPO_SERWERA, SERWER, status, uruchom, utworzTablice, wolnyPort,
+  wystartuj, zakoncz, zakonczony, zbuduj,
 } from "./kreda";
 
 sprzatajPoTestach();
@@ -23,31 +23,33 @@ test("serwer na pustej bazie odpowiada 200 na /zdrowie", async ({ request }) => 
 });
 
 test("drugi start na tej samej bazie niczego nie psuje", async () => {
-  const id = await utworzTablice(SERWER);
+  const { cookie } = await nowaOsoba(SERWER);
+  const id = await utworzTablice(SERWER, cookie);
 
   const drugi = await uruchom();
-  expect(await status(drugi.adres, id)).toBe(200);
+  expect(await status(drugi.adres, id, cookie)).toBe(200);
   await zakoncz(drugi.proces, "SIGTERM");
 
   const trzeci = await uruchom();
-  expect(await status(trzeci.adres, id)).toBe(200);
-  expect(await status(SERWER, await utworzTablice(trzeci.adres))).toBe(200);
+  expect(await status(trzeci.adres, id, cookie)).toBe(200);
+  expect(await status(SERWER, await utworzTablice(trzeci.adres, cookie), cookie)).toBe(200);
 });
 
 test("tworzenie tablicy i odróżnianie istniejącej, nieistniejącej i błędnego identyfikatora", async () => {
-  const id = await utworzTablice(SERWER);
-  expect(await utworzTablice(SERWER)).not.toBe(id);
+  const { cookie } = await nowaOsoba(SERWER);
+  const id = await utworzTablice(SERWER, cookie);
+  expect(await utworzTablice(SERWER, cookie)).not.toBe(id);
 
-  expect(await status(SERWER, id)).toBe(200);
-  expect(await status(SERWER, randomUUID())).toBe(404);
+  expect(await status(SERWER, id, cookie)).toBe(200);
+  expect(await status(SERWER, randomUUID(), cookie)).toBe(404);
   for (const bledny of ["abc", "123", `${id}0`]) {
-    expect(await status(SERWER, bledny), `identyfikator ${bledny}`).toBe(400);
+    expect(await status(SERWER, bledny, cookie), `identyfikator ${bledny}`).toBe(400);
   }
 });
 
 test("po SIGTERM serwer kończy się w ciągu 5 sekund, także z niedokończonym żądaniem", async () => {
   const { proces, adres, port } = await uruchom();
-  await utworzTablice(adres);
+  await utworzTablice(adres, (await nowaOsoba(adres)).cookie);
 
   // Klient, który zaczął wysyłać żądanie i zamilkł, nie może wstrzymać zamknięcia.
   const gniazdo = connect(port, "localhost");
@@ -70,7 +72,8 @@ test("na pustym folderze serwer zakłada prywatne dane, a tablice przeżywają r
   const dane = join(katalogTymczasowy(), "dane"); // jeszcze nie istnieje
   const pierwszy = await uruchom({ dane });
   expect(statSync(dane).mode & 0o777, "prawa folderu danych").toBe(0o700);
-  const stara = await utworzTablice(pierwszy.adres);
+  const { cookie } = await nowaOsoba(pierwszy.adres, { dane });
+  const stara = await utworzTablice(pierwszy.adres, cookie);
   await zatrzymaj(pierwszy.proces);
 
   // Bajty 18 i 19 nagłówka pliku SQLite mają wartość 2, gdy baza działa w trybie WAL.
@@ -79,13 +82,13 @@ test("na pustym folderze serwer zakłada prywatne dane, a tablice przeżywają r
   expect([naglowek[18], naglowek[19]], "tryb WAL").toEqual([2, 2]);
 
   const drugi = await uruchom({ dane });
-  expect(await status(drugi.adres, stara)).toBe(200);
-  const nowa = await utworzTablice(drugi.adres);
+  expect(await status(drugi.adres, stara, cookie)).toBe(200);
+  const nowa = await utworzTablice(drugi.adres, cookie);
   await zatrzymaj(drugi.proces);
 
   const trzeci = await uruchom({ dane });
-  expect(await status(trzeci.adres, stara)).toBe(200);
-  expect(await status(trzeci.adres, nowa)).toBe(200);
+  expect(await status(trzeci.adres, stara, cookie)).toBe(200);
+  expect(await status(trzeci.adres, nowa, cookie)).toBe(200);
 });
 
 test("bez KREDA_DANE serwer nie startuje i mówi, czego brakuje", async () => {
@@ -103,17 +106,18 @@ test("bez KREDA_DANE serwer nie startuje i mówi, czego brakuje", async () => {
 test("równoczesne zapisy i odczyty działają bez błędów i bez wyścigów", async () => {
   const dane = katalogTymczasowy();
   const { proces, adres, log } = await uruchom({ dane, program: zbuduj("-race") });
-  const tablice = [await utworzTablice(adres)];
+  const { cookie } = await nowaOsoba(adres, { dane });
+  const tablice = [await utworzTablice(adres, cookie)];
 
   await Promise.all(
     Array.from({ length: 40 }, async () => {
       for (let i = 0; i < 25; i++) {
         const [id, dawnyStatus] = await Promise.all([
-          utworzTablice(adres),
-          status(adres, tablice[i % tablice.length]),
+          utworzTablice(adres, cookie),
+          status(adres, tablice[i % tablice.length], cookie),
         ]);
         expect(dawnyStatus, log()).toBe(200);
-        expect(await status(adres, id), log()).toBe(200);
+        expect(await status(adres, id, cookie), log()).toBe(200);
         tablice.push(id);
       }
     }),
