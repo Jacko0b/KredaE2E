@@ -6,10 +6,9 @@ TU=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 MIEJSCE=${MIEJSCE:-0}
 PORT_SERWERA=${PORT_SERWERA:-5100}
 PORT_KLIENTA=${PORT_KLIENTA:-8100}
-DATABASE_URL=${DATABASE_URL:-postgres://kreda:kreda@db:5432/kreda_m0?sslmode=disable}
-BAZA=${DATABASE_URL##*/}; BAZA=${BAZA%%\?*}
+KREDA_DANE=${KREDA_DANE:-/tmp/kreda-m$MIEJSCE}
 WYNIKI=$KORZEN/KredaE2E/.wyniki
-export MIEJSCE PORT_SERWERA PORT_KLIENTA DATABASE_URL CI=1
+export MIEJSCE PORT_SERWERA PORT_KLIENTA KREDA_DANE CI=1
 mkdir -p "$WYNIKI"
 [ -d "$KORZEN/KredaClient" ] || { echo "Uruchom z katalogu, w którym leżą cztery repo Kredy."; exit 2; }
 
@@ -25,11 +24,6 @@ paczki() { # npm ci tylko wtedy, gdy zmienił się package-lock.json
   local suma; suma=$(sha256sum package-lock.json | cut -d' ' -f1)
   [ "$(cat node_modules/.kreda-suma 2>/dev/null)" = "$suma" ] && return 0
   npm ci --prefer-offline --no-audit --no-fund && echo "$suma" > node_modules/.kreda-suma
-}
-
-baza_istnieje() {
-  psql -d postgres -Atc "select 1 from pg_database where datname='$BAZA'" | grep -q 1 ||
-    psql -d postgres -c "create database \"$BAZA\""
 }
 
 # Serwer w Go dopiero powstaje. Gdy raz trafi na "rozwoj", nie da się go już pominąć.

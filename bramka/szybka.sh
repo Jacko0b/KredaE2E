@@ -20,7 +20,6 @@ if jest_serwer; then
   krok "serwer: gofmt" formatowanie
   krok "serwer: go vet" go vet ./...
   krok "serwer: golangci-lint" golangci-lint run --timeout 5m --allow-parallel-runners
-  krok "serwer: baza testowa" baza_istnieje
   krok "serwer: go test -race" go test -race -count=1 -p 2 ./...
 else
   echo "—     serwera w Go jeszcze nie ma, pomijam jego testy"

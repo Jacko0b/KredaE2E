@@ -11,12 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container: { image: "mcr.microsoft.com/playwright:v1.66.1-noble", options: "--user root --shm-size=1g" }
-    services:
-      db:
-        image: postgres:17-alpine
-        env: { POSTGRES_USER: kreda, POSTGRES_PASSWORD: kreda }
-        options: --health-cmd "pg_isready -U kreda" --health-interval 3s --health-retries 20
-    env: { PGHOST: db, PGUSER: kreda, PGPASSWORD: kreda, HOME: /root }
+    env: { HOME: /root }
     steps:
       - name: Pobierz cztery repo
         run: |
@@ -27,7 +22,7 @@ jobs:
         with: { go-version: "1.27.5", cache: false }
       - name: Narzędzia
         run: |
-          apt-get update -q && apt-get install -yq --no-install-recommends postgresql-client jq build-essential
+          apt-get update -q && apt-get install -yq --no-install-recommends jq build-essential
           curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b /usr/local/bin v2.16.0
           curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz -C /usr/local/bin gitleaks
       - run: bash KredaE2E/bramka/pelna.sh
