@@ -12,7 +12,7 @@ export default defineConfig({
   reporter: [["line"]],
   use: {
     ...devices["Desktop Chrome"],
-    baseURL: `http://localhost:${process.env.PORT_KLIENTA ?? 8100}`,
+    baseURL: `http://localhost:${process.env.PORT_SERWERA ?? 5100}`,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
