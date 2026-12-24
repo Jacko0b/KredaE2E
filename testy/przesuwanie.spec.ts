@@ -92,9 +92,12 @@ async function pusc(page: Page, { przycisk, spacja }: Sposob) {
   if (spacja) await page.keyboard.up("Space");
 }
 
+// Położenie w trakcie ruchu sprawdza osobny test, więc pełnym przesunięciom wystarczy kilka kroków.
+const KROKI = 3;
+
 async function przesunMysza(page: Page, sposob: Sposob, od: Punkt, doPunktu: Punkt) {
   await chwyc(page, sposob, od);
-  await page.mouse.move(doPunktu.x, doPunktu.y, { steps: 10 });
+  await page.mouse.move(doPunktu.x, doPunktu.y, { steps: KROKI });
   await pusc(page, sposob);
 }
 
@@ -109,62 +112,74 @@ function dotyk(sesja: CDPSession, type: "touchStart" | "touchMove" | "touchEnd",
 async function przesunPalcami(sesja: CDPSession, od: Punkt, doPunktu: Punkt) {
   await dotyk(sesja, "touchStart", palec(1, od));
   await dotyk(sesja, "touchStart", palec(1, od), palec(2, od));
-  for (let i = 1; i <= 10; i++) {
-    const srodek = { x: od.x + ((doPunktu.x - od.x) * i) / 10, y: od.y + ((doPunktu.y - od.y) * i) / 10 };
+  for (let i = 1; i <= KROKI; i++) {
+    const srodek = { x: od.x + ((doPunktu.x - od.x) * i) / KROKI, y: od.y + ((doPunktu.y - od.y) * i) / KROKI };
     await dotyk(sesja, "touchMove", palec(1, srodek), palec(2, srodek));
   }
   await dotyk(sesja, "touchEnd");
 }
 
+const LEWY_GORNY = { x: 140, y: 150 };
+const PRAWY_DOLNY = { x: 1140, y: 550 };
+const KIERUNKI = [
+  { kierunek: "w prawo i w dół, na ujemne współrzędne", od: LEWY_GORNY, doPunktu: PRAWY_DOLNY },
+  { kierunek: "w lewo i w górę", od: PRAWY_DOLNY, doPunktu: LEWY_GORNY },
+];
+type Kierunek = (typeof KIERUNKI)[number];
+
 /**
- * Znak przy (600, 300). Pięć dalekich przesunięć w jedną stronę wyrzuca go daleko poza okno, tam powstaje drugi znak,
- * a pięć powrotnych przywraca pierwszy dokładnie na miejsce. Potem to samo w przeciwną stronę.
- * `przesun` przesuwa zawartość ekranu o tyle, ile dzieli punkty `od` i `doPunktu`.
+ * Rysuje znak, pięcioma przesunięciami wyrzuca go daleko poza okno i rysuje tam drugi. Potem wraca do pierwszego,
+ * idzie znów do drugiego i jeszcze raz wraca: każdy ma być dokładnie na swoim miejscu.
+ * `przesun` przesuwa zawartość ekranu o tyle, ile dzieli podane punkty.
  */
 async function sprawdzDalekiePrzesuwanie(
   page: Page,
+  { od, doPunktu }: Kierunek,
   przesun: (od: Punkt, doPunktu: Punkt) => Promise<void>,
-  narysuj: () => Promise<Prostokat>,
+  lapka = false,
 ) {
-  const pierwszy = await narysuj();
-  const lewyGorny = { x: 140, y: 150 };
-  const prawyDolny = { x: 1140, y: 550 };
-  // Zawartość w prawo i w dół odsłania ujemne współrzędne tablicy.
-  for (const [od, doPunktu] of [[lewyGorny, prawyDolny], [prawyDolny, lewyGorny]]) {
-    for (let i = 0; i < 5; i++) await przesun(od, doPunktu);
-    await oczekujPustegoPola(page);
-    const daleki = await narysuj();
-    for (let i = 0; i < 5; i++) await przesun(doPunktu, od);
-    await oczekujZnaku(page, pierwszy, 0, 0, "po powrocie");
-    for (let i = 0; i < 5; i++) await przesun(od, doPunktu);
-    await oczekujZnaku(page, daleki, 0, 0, "daleko od startu");
-    for (let i = 0; i < 5; i++) await przesun(doPunktu, od);
-    await oczekujZnaku(page, pierwszy, 0, 0, "po drugim powrocie");
+  async function narysuj() {
+    await wybierz(page, "Ołówek");
+    const znak = await narysujZnak(page);
+    if (lapka) await wybierz(page, "Łapka");
+    // Kreska powstaje dokładnie pod kursorem, także na przesuniętej tablicy.
+    expect(Math.abs(znak.x0 - 600)).toBeLessThan(5);
+    expect(Math.abs(znak.y0 - 300)).toBeLessThan(5);
+    expect(Math.abs(znak.x1 - 660)).toBeLessThan(5);
+    expect(Math.abs(znak.y1 - 340)).toBeLessThan(5);
+    return znak;
   }
+  async function daleko() {
+    for (let i = 0; i < 5; i++) await przesun(od, doPunktu);
+  }
+  async function zPowrotem() {
+    for (let i = 0; i < 5; i++) await przesun(doPunktu, od);
+  }
+
+  const pierwszy = await narysuj();
+  await daleko();
+  await oczekujPustegoPola(page);
+  const daleki = await narysuj();
+  await zPowrotem();
+  await oczekujZnaku(page, pierwszy, 0, 0, "po powrocie");
+  await daleko();
+  await oczekujZnaku(page, daleki, 0, 0, "daleko od startu");
+  await zPowrotem();
+  await oczekujZnaku(page, pierwszy, 0, 0, "po drugim powrocie");
 }
 
 for (const sposob of SPOSOBY_MYSZA) {
-  test(`${sposob.nazwa}: przesuwa daleko w każdą stronę, a kreski zostają w swoich miejscach tablicy`, async ({ page }) => {
-    await otworzTablice(page);
-    await wybierz(page, "Ołówek");
-    await sprawdzDalekiePrzesuwanie(
-      page,
-      async (od, doPunktu) => {
-        if (sposob.lapka) await page.getByRole("button", { name: "Łapka" }).click();
-        await przesunMysza(page, sposob, od, doPunktu);
-      },
-      async () => {
-        if (sposob.lapka) await wybierz(page, "Ołówek");
-        const znak = await narysujZnak(page);
-        // Kreska powstaje dokładnie pod kursorem, także na przesuniętej tablicy.
-        expect(Math.abs(znak.x0 - 600)).toBeLessThan(5);
-        expect(Math.abs(znak.y0 - 300)).toBeLessThan(5);
-        expect(Math.abs(znak.x1 - 660)).toBeLessThan(5);
-        expect(Math.abs(znak.y1 - 340)).toBeLessThan(5);
-        return znak;
-      },
-    );
-  });
+  for (const kierunek of KIERUNKI) {
+    test(`${sposob.nazwa}: przesuwa daleko ${kierunek.kierunek}, a kreski zostają na miejscu`, async ({ page }) => {
+      await otworzTablice(page);
+      await sprawdzDalekiePrzesuwanie(
+        page,
+        kierunek,
+        (od, doPunktu) => przesunMysza(page, sposob, od, doPunktu),
+        sposob.lapka,
+      );
+    });
+  }
 
   test(`${sposob.nazwa}: złapane miejsce tablicy jest pod kursorem przez cały ruch`, async ({ page }) => {
     await otworzTablice(page);
@@ -185,48 +200,42 @@ for (const sposob of SPOSOBY_MYSZA) {
   });
 }
 
-test("dwa palce przesuwają daleko w każdą stronę", async ({ browser }) => {
-  const kontekst = await browser.newContext({ hasTouch: true });
-  const page = await kontekst.newPage();
-  await otworzTablice(page);
-  await wybierz(page, "Ołówek");
-  const sesja = await kontekst.newCDPSession(page);
-  await sprawdzDalekiePrzesuwanie(
-    page,
-    (od, doPunktu) => przesunPalcami(sesja, od, doPunktu),
-    () => narysujZnak(page),
-  );
-  await kontekst.close();
-});
-
-test("dwa palce na gładziku przesuwają daleko w każdą stronę i nie przewijają strony", async ({ page }) => {
-  await otworzTablice(page);
-  await wybierz(page, "Ołówek");
-  await page.evaluate(() => {
-    const okno = window as unknown as { niezatrzymane: number; kolka: number };
-    okno.niezatrzymane = 0;
-    okno.kolka = 0;
-    window.addEventListener("wheel", (zdarzenie) => {
-      okno.kolka++;
-      if (!zdarzenie.defaultPrevented) okno.niezatrzymane++;
-    });
+for (const kierunek of KIERUNKI) {
+  test(`dwa palce przesuwają daleko ${kierunek.kierunek}`, async ({ browser }) => {
+    const kontekst = await browser.newContext({ hasTouch: true });
+    const page = await kontekst.newPage();
+    await otworzTablice(page);
+    const sesja = await kontekst.newCDPSession(page);
+    await sprawdzDalekiePrzesuwanie(page, kierunek, (od, doPunktu) => przesunPalcami(sesja, od, doPunktu));
+    await kontekst.close();
   });
-  await sprawdzDalekiePrzesuwanie(
-    page,
-    async (od, doPunktu) => {
+}
+
+for (const kierunek of KIERUNKI) {
+  test(`dwa palce na gładziku przesuwają daleko ${kierunek.kierunek} i nie przewijają strony`, async ({ page }) => {
+    await otworzTablice(page);
+    await page.evaluate(() => {
+      const okno = window as unknown as { niezatrzymane: number; kolka: number };
+      okno.niezatrzymane = 0;
+      okno.kolka = 0;
+      window.addEventListener("wheel", (zdarzenie) => {
+        okno.kolka++;
+        if (!zdarzenie.defaultPrevented) okno.niezatrzymane++;
+      });
+    });
+    await sprawdzDalekiePrzesuwanie(page, kierunek, async (od, doPunktu) => {
       await page.mouse.move(640, 360);
       // Gładzik podaje, o ile przewinąć, więc zawartość jedzie w przeciwną stronę.
       await page.mouse.wheel(od.x - doPunktu.x, od.y - doPunktu.y);
-    },
-    () => narysujZnak(page),
-  );
-  const zdarzenia = await page.evaluate(() => {
-    const { kolka, niezatrzymane } = window as unknown as { niezatrzymane: number; kolka: number };
-    return { kolka, niezatrzymane };
+    });
+    const zdarzenia = await page.evaluate(() => {
+      const { kolka, niezatrzymane } = window as unknown as { niezatrzymane: number; kolka: number };
+      return { kolka, niezatrzymane };
+    });
+    expect(zdarzenia.kolka).toBeGreaterThan(0);
+    expect(zdarzenia.niezatrzymane, "przewinięcia, które przeglądarka mogłaby obsłużyć sama").toBe(0);
   });
-  expect(zdarzenia.kolka).toBeGreaterThan(0);
-  expect(zdarzenia.niezatrzymane, "przewinięcia, które przeglądarka mogłaby obsłużyć sama").toBe(0);
-});
+}
 
 for (const narzedzie of ["Ołówek", "Gumka"] as const) {
   for (const sposob of SPOSOBY_MYSZA.filter((s) => !s.lapka)) {
@@ -348,6 +357,14 @@ test("kursor to otwarta dłoń, gdy można złapać tablicę, i zaciśnięta pod
   await expect.poll(kursor, "przycisk puszczony, spacja trzymana").toBe("grab");
   await page.keyboard.up("Space");
   await expect.poll(kursor, "spacja puszczona").toBe(zwykly);
+
+  await page.mouse.down();
+  await page.keyboard.down("Space");
+  await dwieKlatki(page);
+  expect(await kursor(), "spacja w trakcie kreski: tablicy nie można złapać").toBe(zwykly);
+  await page.mouse.up();
+  await expect.poll(kursor, "kreska skończona, spacja trzymana").toBe("grab");
+  await page.keyboard.up("Space");
 
   await page.mouse.down({ button: "middle" });
   await expect.poll(kursor, "środkowy przycisk").toBe("grabbing");
