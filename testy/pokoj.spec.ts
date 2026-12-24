@@ -11,8 +11,9 @@
  * - {"typ":"kursor","x","y"}
  *
  * Od serwera:
- * - {"typ":"kawalek","x","y","wersja","odNowa","elementy":[...],"usuniete":[id]}: jedna wiadomość na każdy kawałek
- *   z prośby. Element ma "id" i pola jak w "zmiana".
+ * - {"typ":"kawalek","x","y","wersja","odNowa","dalej","elementy":[...],"usuniete":[id]}: jedna wiadomość na każdy
+ *   kawałek z prośby, a przy bardzo dużym kilka, wszystkie oprócz ostatniej z "dalej". Element ma "id" i pola jak
+ *   w "zmiana".
  * - {"typ":"punkty", ...pola jak wyżej}: ruch innej osoby.
  * - {"typ":"zmiana","zmiany":[{"operacja","element":{"id",...}} albo {"operacja":"usun","id"}]}: cudza zmiana.
  * - {"typ":"potwierdzenie","id","wersja"}: id zapisanej listy i wersja tablicy po niej. Dostaje je tylko autor,
@@ -49,6 +50,7 @@ type Wiadomosc = {
   y?: number;
   wersja?: number;
   odNowa?: boolean;
+  dalej?: boolean;
   powod?: string;
   przesuniecia?: number[][];
   elementy?: Element[] | null;
@@ -137,6 +139,15 @@ class Karta {
     });
   }
 
+  // Wczytuje kawałek ze wszystkich porcji i zwraca identyfikatory jego elementów.
+  async wczytajCaly({ x, y }: Kawalek, limit?: number): Promise<string[]> {
+    const od = this.odebrane.length;
+    this.wyslij({ typ: "kawalki", kawalki: [{ x, y, wersja: 0 }] });
+    const porcje = () => this.odebrane.slice(od).filter((w) => w.typ === "kawalek" && w.x === x && w.y === y);
+    await this.czekaj("ostatnia porcja kawałka", () => porcje().find((w) => !w.dalej), limit);
+    return idElementow(porcje());
+  }
+
   potwierdzenie(lista: string, limit?: number) {
     return this.wiadomosc(`potwierdzenie listy ${lista}`, (w) => w.typ === "potwierdzenie" && w.id === lista, limit);
   }
@@ -172,6 +183,10 @@ function kreska({ x, y }: Kawalek, punkty = 3) {
 }
 
 const dodaj = (element: object) => ({ operacja: "dodaj", element });
+
+function szczytPamieciKB(pid: number): number {
+  return Number(/VmHWM:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]);
+}
 
 async function zapytaj(adres: string, metoda: string, sciezka: string, osoba: Osoba, tresc?: object) {
   const odp = await fetch(`${adres}${sciezka}`, {
@@ -465,7 +480,68 @@ test("dziesięć rysujących osób na tablicy z 50 000 kresek mieści się w 60 
     for (const id of dodane.filter((_, inny) => inny !== o).flat()) await karta.zmianaElementu(id);
   }
 
-  const stan = readFileSync(`/proc/${drugi.proces.pid}/status`, "utf8");
-  const szczytKB = Number(/VmHWM:\s+(\d+) kB/.exec(stan)![1]);
-  expect(szczytKB, "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
+  expect(szczytPamieciKB(drugi.proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
+});
+
+test("dwadzieścia nieodbierających kart na dużym kawałku mieści się w 60 MB i nie wstrzymuje innych", async () => {
+  const dane = katalogTymczasowy();
+  const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
+  const pierwszy = await uruchom({ dane, program });
+  const { miejsce, osoby } = await tablicaZOsobami(6, pierwszy.adres, dane);
+  // Razem około 20 MB. Rysuje sześć osób, żeby żadna nie zbliżyła się do limitu 100 wiadomości na sekundę.
+  const dodane: string[] = [];
+  await Promise.all(
+    (await otworzKarty(miejsce, osoby)).map(async (karta) => {
+      for (let i = 0; i < 60; i++) {
+        const element = kreska(TU, 5000);
+        await karta.zapisz([dodaj(element)]);
+        dodane.push(element.id);
+      }
+    }),
+  );
+  await zakoncz(pierwszy.proces, "SIGTERM");
+
+  // Nowy proces, żeby pomiar nie obejmował zapełniania kawałka.
+  const drugi = await uruchom({ dane, program });
+  const adres = { ...miejsce, adres: drugi.adres };
+  const nieodbierajace = await otworzKarty(adres, Array.from({ length: 20 }, () => osoby[0]));
+  for (const karta of nieodbierajace) {
+    karta.ws.pause();
+    karta.wyslij({ typ: "kawalki", kawalki: [{ ...TU, wersja: 0 }] });
+  }
+  const inna = await Karta.otworz(adres, osoby[1]);
+  expect((await inna.wczytajCaly(TU, 20_000)).sort()).toEqual(dodane.sort());
+  expect(szczytPamieciKB(drugi.proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
+});
+
+test("po SIGTERM z wieloma czekającymi dużymi listami serwer kończy w 5 sekund, a potwierdzone są w bazie", async () => {
+  const dane = katalogTymczasowy();
+  const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
+  const pierwszy = await uruchom({ dane, program });
+  const { miejsce, osoby } = await tablicaZOsobami(3, pierwszy.adres, dane);
+  const autorzy = await otworzKarty(miejsce, osoby.flatMap((osoba) => Array.from({ length: 20 }, () => osoba)));
+
+  // Kreska przechodzi przez 60 kawałków, więc 68 takich to prawie największa dozwolona lista.
+  const listy = autorzy.map((karta) => {
+    const elementy = Array.from({ length: 68 }, () => ({ ...kreska(TU), przesuniecia: [[59 * 10240, 0]] }));
+    const id = randomUUID();
+    karta.wyslij({ typ: "zmiana", id, zmiany: elementy.map(dodaj) });
+    return { karta, id, elementy };
+  });
+  const potwierdzona = ({ karta, id }: (typeof listy)[number]) =>
+    karta.odebrane.some((w) => w.typ === "potwierdzenie" && w.id === id);
+  await expect.poll(() => listy.some(potwierdzona), { timeout: 20_000, intervals: [20] }).toBe(true);
+
+  pierwszy.proces.kill("SIGTERM");
+  await expect.poll(() => zakonczony(pierwszy.proces), { timeout: 5_000, intervals: [50] }).toBe(true);
+  expect(pierwszy.proces.exitCode, pierwszy.log()).toBe(0);
+  await Promise.all(autorzy.map((k) => k.czekaj("zamknięcie połączenia", () => k.zamknieta || undefined)));
+  const potwierdzone = listy.filter(potwierdzona);
+  expect(potwierdzone.length, "przy zamykaniu żadna lista już nie czekała").toBeLessThan(listy.length);
+
+  const drugi = await uruchom({ dane, program });
+  const po = await Karta.otworz({ ...miejsce, adres: drugi.adres }, osoby[0]);
+  const wBazie = new Set(await po.wczytajCaly(TU));
+  const brakujace = potwierdzone.filter(({ elementy }) => !elementy.every((e) => wBazie.has(e.id)));
+  expect(brakujace.map(({ id }) => id), "potwierdzone listy, których nie ma w bazie").toEqual([]);
 });
