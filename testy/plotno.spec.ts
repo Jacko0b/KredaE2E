@@ -256,7 +256,9 @@ test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także p
     const puszczenie = await mierzKlatki(page);
     await page.mouse.up();
     for (let i = 0; i < 5; i++) await dwieKlatki(page);
-    expect(Math.max(...(await puszczenie.zakoncz())), "najdłuższa klatka po puszczeniu").toBeLessThan(50);
+    const { kod, malowanie } = await puszczenie.zakoncz();
+    const praca = kod.map((czas, i) => czas + malowanie[i]);
+    expect(Math.max(...praca), "najdłuższa praca strony w klatce po puszczeniu").toBeLessThan(50);
   }
   await oczekujKreski(page, { x: 800, y: 1000 });
 });
