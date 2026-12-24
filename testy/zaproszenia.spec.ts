@@ -1,0 +1,307 @@
+/**
+ * KRE-011: zaproszenia i członkowie tablicy, sprawdzane w przeglądarce. Teksty i nazwy przycisków są z projektu ekranów.
+ *
+ * Poza ekranami testy zakładają tylko tyle:
+ * - POST /api/konta przyjmuje JSON {"nick", "haslo", "klucz"}, a klucz to część linku po "#",
+ * - DELETE /api/tablice/{id}/czlonkowie/{konto} usuwa osobę, a {konto} to konta.id,
+ * - tabela zaproszenia ma kolumny skrot (SHA-256 klucza, jak w sesje) i wygasa (sekundy od 1970 roku).
+ *   Dzięki nim test postarza zaproszenie bez czekania doby.
+ * Pozostałe żądania test podsłuchuje u właściciela i powtarza, więc ich kształt jest dowolny. Wyjątek: nowe zaproszenie
+ * ma liczbę osób jako liczbę w treści JSON, a liczba spoza 1–10 daje 400.
+ */
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { type Browser, expect, type Page, type Request, test } from "@playwright/test";
+import { HASLO, nowyNick, SERWER, sprzatajPoTestach, widacTablice, zalogujPrzegladarke } from "./kreda";
+
+sprzatajPoTestach();
+
+// Każde konto i logowanie liczy celowo powolny skrót hasła.
+test.describe.configure({ timeout: 90_000 });
+// Bez tego brakujący przycisk albo pole wstrzymuje test aż do końca jego czasu.
+test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
+
+const DOBA = 24 * 60 * 60;
+const NIEWAZNE = "To zaproszenie nie działa";
+
+const nowyKlucz = () => randomBytes(32).toString("base64url");
+
+function wBazie<T>(zrob: (baza: DatabaseSync) => T): T {
+  const baza = new DatabaseSync(join(process.env.KREDA_DANE!, "kreda.db"));
+  try {
+    baza.exec("PRAGMA busy_timeout = 5000");
+    return zrob(baza);
+  } finally {
+    baza.close();
+  }
+}
+
+const skrot = (klucz: string) => createHash("sha256").update(klucz).digest();
+
+const idKonta = (nick: string) =>
+  wBazie((baza) => baza.prepare("SELECT id FROM konta WHERE nick = ?").get(nick)?.id as number | undefined);
+
+async function nowaOsobaWPrzegladarce(browser: Browser) {
+  const page = await (await browser.newContext()).newPage();
+  const nick = await zalogujPrzegladarke(page);
+  return { page, nick };
+}
+
+const nowyGosc = async (browser: Browser) => (await browser.newContext()).newPage();
+
+// Loguje właściciela na tej stronie i otwiera jego nową tablicę.
+async function wlascicielNaTablicy(page: Page) {
+  const nick = await zalogujPrzegladarke(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Nowa tablica" }).click();
+  await page.waitForURL(/\/tablica\/[0-9a-f-]{36}$/);
+  const adres = page.url();
+  return { nick, adres, id: adres.split("/").pop()! };
+}
+
+async function otworzOkno(page: Page) {
+  await page.getByRole("button", { name: "Zaproś", exact: true }).click();
+  const okno = page.getByRole("dialog");
+  await expect(okno.getByRole("heading", { name: /Osoby na tablicy/ })).toBeVisible();
+  return okno;
+}
+
+async function utworzLink(page: Page, osoby = 1) {
+  const okno = await otworzOkno(page);
+  await okno.getByLabel("Ile osób może wejść").selectOption(String(osoby));
+  await okno.getByRole("button", { name: "Utwórz link" }).click();
+  const pole = okno.getByRole("textbox", { name: "Link z zaproszeniem" });
+  await expect(pole).toHaveValue(new RegExp(`^${SERWER}/zaproszenie#[A-Za-z0-9_-]{43,}$`));
+  const link = await pole.inputValue();
+  await page.keyboard.press("Escape");
+  await expect(okno).toBeHidden();
+  return { link, klucz: link.split("#")[1] };
+}
+
+async function zalozZZaproszenia(page: Page, link: string, nick: string) {
+  await page.goto(link);
+  await page.getByLabel("Nick").fill(nick);
+  await page.getByLabel("Hasło", { exact: true }).fill(HASLO);
+  await page.getByRole("button", { name: "Załóż konto i dołącz" }).click();
+}
+
+async function dolacz(page: Page, link: string) {
+  await page.goto(link);
+  await page.getByRole("button", { name: "Dołącz do tablicy" }).click();
+}
+
+async function zalozKonto(dane: { nick: string; haslo: string; klucz?: string }) {
+  const odp = await fetch(`${SERWER}/api/konta`, {
+    method: "POST",
+    headers: { Origin: SERWER, "Content-Type": "application/json" },
+    body: JSON.stringify(dane),
+  });
+  return { ok: odp.ok, status: odp.status, tresc: await odp.text() };
+}
+
+// Żądanie z przeglądarki tej osoby, z jej ciasteczkiem i nagłówkiem Origin.
+function zapytajJako(page: Page, metoda: string, adres: string, tresc: string | null = null) {
+  return page.evaluate(
+    async ({ metoda, adres, tresc }) => {
+      const naglowki: Record<string, string> = tresc === null ? {} : { "Content-Type": "application/json" };
+      const odp = await fetch(adres, { method: metoda, body: tresc, headers: naglowki });
+      return { status: odp.status, tresc: await odp.text() };
+    },
+    { metoda, adres, tresc },
+  );
+}
+
+test("osoba z zaproszeniem zakłada konto i trafia na tablicę, a bez zaproszenia konta założyć się nie da", async ({
+  page,
+  browser,
+}) => {
+  for (const klucz of [undefined, "", nowyKlucz()]) {
+    const nick = nowyNick();
+    const odp = await zalozKonto({ nick, haslo: HASLO, klucz });
+    expect([400, 401, 403, 404, 410], `klucz ${klucz}: ${odp.status}`).toContain(odp.status);
+    expect(idKonta(nick), "konto bez zaproszenia").toBeUndefined();
+  }
+
+  const { adres } = await wlascicielNaTablicy(page);
+  const okno = await otworzOkno(page);
+  await expect(okno.getByLabel("Ile osób może wejść")).toHaveValue("1");
+  await expect(okno.getByLabel("Ile osób może wejść").locator("option")).toHaveCount(10);
+  await page.keyboard.press("Escape");
+
+  const { link, klucz } = await utworzLink(page);
+  const teraz = Date.now() / 1000;
+  const wpis = wBazie((baza) => baza.prepare("SELECT wygasa FROM zaproszenia WHERE skrot = ?").get(skrot(klucz)));
+  expect(wpis, "w bazie jest skrót klucza").toBeDefined();
+  expect(Math.abs((wpis!.wygasa as number) - teraz - DOBA), "ważne 24 godziny").toBeLessThan(120);
+  const dane = process.env.KREDA_DANE!;
+  const baza = Buffer.concat(readdirSync(dane).filter((p) => p.startsWith("kreda.db")).map((p) => readFileSync(join(dane, p))));
+  expect(baza.includes(klucz), "klucz jawnie w bazie").toBe(false);
+
+  // Samo otwarcie linku, także kilka razy, niczego nie zużywa.
+  for (let i = 0; i < 2; i++) {
+    const ogladajacy = await nowyGosc(browser);
+    await ogladajacy.goto(link);
+    await expect(ogladajacy.getByRole("button", { name: "Załóż konto i dołącz" })).toBeVisible();
+  }
+
+  const gosc = await nowyGosc(browser);
+  const adresyZadan: string[] = [];
+  gosc.on("request", (zadanie) => adresyZadan.push(zadanie.url().split("#")[0]));
+  await zalozZZaproszenia(gosc, link, nowyNick());
+  await widacTablice(gosc, adres);
+  expect(adresyZadan.filter((a) => a.includes(klucz)), "klucz w adresie żądania").toEqual([]);
+});
+
+test("zużyte, wygasłe, cofnięte i zmyślone zaproszenie dają ten sam komunikat", async ({ page, browser }) => {
+  await wlascicielNaTablicy(page);
+
+  const cofniete = await utworzLink(page);
+  const okno = await otworzOkno(page);
+  await okno.getByRole("button", { name: /^Cofnij/ }).click();
+  await expect(okno.getByText("Nie ma czynnych zaproszeń.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const wygasle = await utworzLink(page);
+  const zmienione = wBazie((baza) =>
+    baza.prepare("UPDATE zaproszenia SET wygasa = ? WHERE skrot = ?")
+      .run(Math.floor(Date.now() / 1000) - 60, skrot(wygasle.klucz)).changes,
+  );
+  expect(zmienione, "postarzone zaproszenie").toBe(1);
+
+  const zuzyte = await utworzLink(page);
+  expect((await zalozKonto({ nick: nowyNick(), haslo: HASLO, klucz: zuzyte.klucz })).ok).toBe(true);
+
+  const zmyslone = { klucz: nowyKlucz(), link: "" };
+  zmyslone.link = `${SERWER}/zaproszenie#${zmyslone.klucz}`;
+
+  const zalogowany = await nowaOsobaWPrzegladarce(browser);
+  const ekrany: string[] = [];
+  const odpowiedzi: string[] = [];
+  const widacOdmowe = async (strona: Page) => {
+    await expect(strona.getByRole("heading", { name: NIEWAZNE })).toBeVisible();
+    await expect(strona.getByText("Poproś o nowy link.")).toBeVisible();
+    ekrany.push(await strona.getByRole("main").innerText());
+  };
+
+  for (const { link, klucz } of [zuzyte, wygasle, cofniete, zmyslone]) {
+    const nick = nowyNick();
+    const gosc = await nowyGosc(browser);
+    await zalozZZaproszenia(gosc, link, nick);
+    await widacOdmowe(gosc);
+    expect(idKonta(nick), "konto z nieważnego zaproszenia").toBeUndefined();
+
+    // Ta sama karta otworzyłaby kolejny link bez przeładowania, więc każdy dostaje nową.
+    const karta = await zalogowany.page.context().newPage();
+    await dolacz(karta, link);
+    await widacOdmowe(karta);
+
+    const { status, tresc } = await zalozKonto({ nick: nowyNick(), haslo: HASLO, klucz });
+    odpowiedzi.push(`${status} ${tresc}`);
+  }
+  const bezKlucza = await nowyGosc(browser);
+  await bezKlucza.goto("/zaproszenie");
+  await widacOdmowe(bezKlucza);
+
+  expect(new Set(ekrany).size, ekrany.join("\n---\n")).toBe(1);
+  expect(new Set(odpowiedzi).size, odpowiedzi.join("\n")).toBe(1);
+});
+
+test("z dwudziestu równoczesnych prób na zaproszenie dla jednej osoby wchodzi dokładnie jedna", async ({ page }) => {
+  await wlascicielNaTablicy(page);
+  const { klucz } = await utworzLink(page);
+  const nicki = Array.from({ length: 20 }, nowyNick);
+
+  const wyniki = await Promise.all(nicki.map((nick) => zalozKonto({ nick, haslo: HASLO, klucz })));
+
+  expect(wyniki.filter((w) => w.ok), JSON.stringify(wyniki)).toHaveLength(1);
+  const odmowa = await zalozKonto({ nick: nowyNick(), haslo: HASLO, klucz: nowyKlucz() });
+  for (const wynik of wyniki.filter((w) => !w.ok)) expect(wynik).toEqual(odmowa);
+  expect(nicki.filter((nick) => idKonta(nick) !== undefined), "założone konta").toHaveLength(1);
+  const okno = await otworzOkno(page);
+  await expect(okno.getByRole("heading", { name: "Osoby na tablicy (2)" })).toBeVisible();
+});
+
+test("zwykły członek nie może zapraszać, cofać zaproszeń ani usuwać osób", async ({ page, browser }) => {
+  const { adres, id } = await wlascicielNaTablicy(page);
+  const zadania: Request[] = [];
+  page.on("request", (zadanie) => {
+    if (new RegExp(`/api/tablice/${id}/(zaproszenia|czlonkowie)`).test(zadanie.url())) zadania.push(zadanie);
+  });
+
+  const { link } = await utworzLink(page, 3);
+  const czlonek = await nowaOsobaWPrzegladarce(browser);
+  await dolacz(czlonek.page, link);
+  await widacTablice(czlonek.page, adres);
+  await expect(czlonek.page.getByRole("button", { name: "Zaproś", exact: true })).toBeHidden();
+
+  // Żądania cofnięcia i usunięcia nie docierają do serwera: test tylko poznaje ich kształt.
+  await page.route("**/api/tablice/**", (trasa) =>
+    trasa.request().method() === "DELETE" ? trasa.abort() : trasa.continue(),
+  );
+  const okno = await otworzOkno(page);
+  await okno.getByRole("button", { name: /^Cofnij/ }).click();
+  await expect(okno.getByText("Nie udało się cofnąć zaproszenia")).toBeVisible();
+  const usun = okno.getByRole("button", { name: /^Usuń/ });
+  await usun.click();
+  await expect(okno.getByText("Usunąć tę osobę?")).toBeVisible();
+  await usun.click();
+  await expect(okno.getByText("Nie udało się usunąć osoby")).toBeVisible();
+
+  const rodzaje = zadania.map((z) => `${z.method()} ${new URL(z.url()).pathname.split("/")[4]}`);
+  expect(rodzaje).toEqual(
+    expect.arrayContaining(["GET zaproszenia", "GET czlonkowie", "POST zaproszenia", "DELETE zaproszenia", "DELETE czlonkowie"]),
+  );
+  for (const zadanie of zadania) {
+    const odp = await zapytajJako(czlonek.page, zadanie.method(), zadanie.url(), zadanie.postData());
+    expect([403, 404], `${zadanie.method()} ${zadanie.url()} jako członek: ${odp.status}`).toContain(odp.status);
+  }
+
+  // Właściciel też nie zrobi zaproszenia na więcej niż 10 osób ani na żadną.
+  const nowe = zadania.find((z) => z.method() === "POST")!;
+  for (const liczba of [11, 0]) {
+    const tresc = JSON.stringify(JSON.parse(nowe.postData()!, (_, w) => (w === 3 ? liczba : w)));
+    expect(tresc, "liczba osób w treści żądania").not.toBe(nowe.postData());
+    expect((await zapytajJako(page, "POST", nowe.url(), tresc)).status, `na ${liczba} osób`).toBe(400);
+  }
+
+  await page.reload();
+  const po = await otworzOkno(page);
+  await expect(po.getByText("Wolne miejsca: 2 z 3")).toBeVisible();
+  await expect(po.getByRole("button", { name: /^Cofnij/ })).toHaveCount(1);
+  await expect(po.getByRole("heading", { name: "Osoby na tablicy (2)" })).toBeVisible();
+});
+
+test("usunięta osoba od razu nie widzi tablicy, a właściciela nie da się usunąć", async ({ page, browser }) => {
+  const wlasciciel = await wlascicielNaTablicy(page);
+  const { adres, id } = wlasciciel;
+  const { link } = await utworzLink(page);
+  const czlonek = await nowaOsobaWPrzegladarce(browser);
+  await dolacz(czlonek.page, link);
+  await widacTablice(czlonek.page, adres);
+
+  const okno = await otworzOkno(page);
+  await expect(okno.getByRole("heading", { name: "Osoby na tablicy (2)" })).toBeVisible();
+  // Jedyny przycisk usuwania należy do członka: przy właścicielu go nie ma.
+  const usun = okno.getByRole("button", { name: /^Usuń/ });
+  await expect(usun).toHaveCount(1);
+  await expect(usun).toHaveAccessibleName(`Usuń: ${czlonek.nick}`);
+  await usun.click();
+  const usuniecie = page.waitForRequest((z) => z.method() === "DELETE");
+  await usun.click();
+  const adresUsuniecia = new URL((await usuniecie).url()).pathname;
+  expect(adresUsuniecia).toBe(`/api/tablice/${id}/czlonkowie/${idKonta(czlonek.nick)}`);
+  await expect(okno.getByRole("heading", { name: "Osoby na tablicy (1)" })).toBeVisible();
+
+  const usunieta = await zapytajJako(czlonek.page, "GET", `/api/tablice/${id}`);
+  expect(usunieta.status).toBe(404);
+  expect(usunieta).toEqual(await zapytajJako(czlonek.page, "GET", `/api/tablice/${randomUUID()}`));
+  expect((await zapytajJako(czlonek.page, "GET", "/api/tablice")).tresc).not.toContain(id);
+  await czlonek.page.reload();
+  await expect(czlonek.page.getByRole("heading", { name: "Nie ma takiej tablicy" })).toBeVisible();
+
+  const siebie = await zapytajJako(page, "DELETE", `/api/tablice/${id}/czlonkowie/${idKonta(wlasciciel.nick)}`);
+  expect([400, 403, 404, 409], `usunięcie właściciela: ${siebie.status}`).toContain(siebie.status);
+  expect((await zapytajJako(page, "GET", `/api/tablice/${id}`)).status, "właściciel nadal ma tablicę").toBe(200);
+});
