@@ -204,7 +204,7 @@ export async function status(adres: string, id: string, cookie: string): Promise
 
 // Przeglądarka stoi na nowej tablicy pod tym adresem i może na niej rysować.
 export async function widacTablice(page: Page, adres: string) {
-  await expect(page.getByRole("img", { name: "Pencil" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
   await expect(page.getByText("Tablica bez nazwy")).toBeVisible();
   await expect(page).toHaveURL(adres);
 }

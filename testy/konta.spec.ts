@@ -161,7 +161,7 @@ test("logowanie, nowa tablica, odświeżenie, powrót z listy i wylogowanie w pr
   await expect(page.getByRole("button", { name: "Zaloguj się" })).toBeVisible();
   await page.goto(adres);
   await expect(page.getByRole("button", { name: "Zaloguj się" })).toBeVisible();
-  await expect(page.getByRole("img", { name: "Pencil" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Ołówek" })).toBeHidden();
 });
 
 test("po wygaśnięciu sesji klient pokazuje logowanie, a potem wraca na tę samą tablicę", async ({ page }) => {
