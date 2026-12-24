@@ -514,6 +514,38 @@ test("dwadzieścia nieodbierających kart na dużym kawałku mieści się w 60 M
   expect(szczytPamieciKB(drugi.proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
 });
 
+test("nieodbierające karty wielu osób mieszczą się w 60 MB, a na innej tablicy można rysować", async () => {
+  test.setTimeout(180_000);
+  const dane = katalogTymczasowy();
+  const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
+  const { adres, proces } = await uruchom({ dane, program });
+  const nieodbierajacy = await Promise.all(Array.from({ length: 6 }, () => tablicaZOsobami(1, adres, dane)));
+  const inna = await tablicaZOsobami(2, adres, dane);
+  const [rysujaca, ogladajaca] = await otworzKarty(inna.miejsce, inna.osoby);
+  await ogladajaca.patrz([TU]);
+
+  // Każda osoba ma na własnej tablicy 19 kart, które przestały odbierać, i jedną, która zapisuje.
+  const autorzy = await Promise.all(
+    nieodbierajacy.map(async ({ miejsce, osoby: [osoba] }) => {
+      const [autor, ...milczace] = await otworzKarty(miejsce, Array.from({ length: 20 }, () => osoba));
+      for (const karta of milczace) {
+        await karta.patrz([TU]);
+        karta.ws.pause();
+      }
+      return autor;
+    }),
+  );
+  // Rund jest mniej niż 100, więc nikt nie przekroczy limitu wiadomości na sekundę.
+  for (let i = 0; i < 90; i++) {
+    const element = kreska(TU);
+    await Promise.all([
+      rysujaca.zapisz([dodaj(element)]).then(() => ogladajaca.zmianaElementu(element.id)),
+      ...autorzy.map((autor) => autor.zapisz([dodaj(kreska(TU, 5000))])),
+    ]);
+  }
+  expect(szczytPamieciKB(proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
+});
+
 test("po SIGTERM z wieloma czekającymi dużymi listami serwer kończy w 5 sekund, a potwierdzone są w bazie", async () => {
   const dane = katalogTymczasowy();
   const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
