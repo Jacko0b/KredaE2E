@@ -20,6 +20,8 @@ krok "serwer: gofmt" formatowanie
 krok "serwer: go vet" go vet ./...
 krok "serwer: golangci-lint" golangci-lint run --timeout 5m --allow-parallel-runners
 krok "serwer: go test -race" go test -race -count=1 -p 2 ./...
+# Limit czasu odczytu dotyczy zwykłego programu, a -race spowalnia go kilka razy.
+krok "serwer: szybkość odczytu bez -race" go test -count=1 -run "^TestWidocznyFragmentDuzejTablicy$" ./internal/magazyn
 
 cd "$KORZEN/KredaClient"
 krok "klient: paczki" paczki
