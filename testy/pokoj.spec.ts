@@ -584,6 +584,67 @@ test("nieodbierające karty dziesięciu osób, które wciąż łączą się od n
   expect(szczytPamieciKB(proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
 });
 
+test("duże przywrócenie oglądane przez karty z różnymi kawałkami mieści się w 60 MB", async () => {
+  const dane = katalogTymczasowy();
+  const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
+  const { adres, proces } = await uruchom({ dane, program });
+  const { miejsce, osoby } = await tablicaZOsobami(3, adres, dane);
+  const autor = await Karta.otworz(miejsce, osoby[0]);
+
+  // Duże kreski są wspólne i zajmują razem prawie 1 MB. Mała na własnym kawałku sprawia, że każda karta widzi inny zestaw.
+  const wlasneKawalki = Array.from({ length: osoby.length * 19 }, (_, i) => ({ x: i + 1, y: 0 }));
+  const duze = Array.from({ length: 17 }, () => kreska(TU, 5000));
+  const male = wlasneKawalki.map((kawalek) => kreska(kawalek));
+  for (const element of duze) await autor.zapisz([dodaj(element)]);
+  await autor.zapisz(male.map(dodaj));
+  const ids = [...duze, ...male].map(({ id }) => id);
+  await autor.zapisz(ids.map((id) => ({ operacja: "usun", id })));
+
+  const ogladajace = await otworzKarty(miejsce, wlasneKawalki.map((_, i) => osoby[i % osoby.length]));
+  await Promise.all(ogladajace.map((karta, i) => karta.patrz([TU, wlasneKawalki[i]])));
+  for (const karta of ogladajace) karta.ws.pause();
+
+  await autor.zapisz(ids.map((id) => ({ operacja: "dodaj", id })));
+  await autor.patrz([DALEKO]); // pokój odpowiada dopiero po rozesłaniu przywróconych kresek
+  expect(szczytPamieciKB(proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
+});
+
+test("duże przywrócenia na wielu tablicach naraz mieszczą się w 60 MB", async () => {
+  test.setTimeout(180_000);
+  const dane = katalogTymczasowy();
+  const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
+  const pierwszy = await uruchom({ dane, program });
+  const osoby = await Promise.all(Array.from({ length: 3 }, () => nowaOsoba(pierwszy.adres, { dane })));
+  // Każda osoba usuwa na 19 swoich tablicach kreski, które zajmują razem prawie 1 MB.
+  const usuniete = await Promise.all(
+    osoby.map(async (osoba) => {
+      const tablice: { osoba: Osoba; tablica: string; ids: string[] }[] = [];
+      for (let t = 0; t < 19; t++) {
+        const tablica = await utworzTablice(pierwszy.adres, osoba.cookie);
+        const karta = await Karta.otworz({ adres: pierwszy.adres, tablica }, osoba);
+        const kreski = Array.from({ length: 17 }, () => kreska(TU, 5000));
+        for (const element of kreski) await karta.zapisz([dodaj(element)]);
+        const ids = kreski.map(({ id }) => id);
+        await karta.zapisz(ids.map((id) => ({ operacja: "usun", id })));
+        karta.ws.close();
+        tablice.push({ osoba, tablica, ids });
+      }
+      return tablice;
+    }),
+  );
+  await zakoncz(pierwszy.proces, "SIGTERM");
+
+  // Nowy proces, żeby pomiar nie obejmował rysowania.
+  const { adres, proces } = await uruchom({ dane, program });
+  const przywracajace = await Promise.all(
+    usuniete.flat().map(async ({ osoba, tablica, ids }) => ({ karta: await Karta.otworz({ adres, tablica }, osoba), ids })),
+  );
+  await Promise.all(
+    przywracajace.map(({ karta, ids }) => karta.zapisz(ids.map((id) => ({ operacja: "dodaj", id })), randomUUID(), 30_000)),
+  );
+  expect(szczytPamieciKB(proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
+});
+
 test("po SIGTERM z wieloma czekającymi dużymi listami serwer kończy w 5 sekund, a potwierdzone są w bazie", async () => {
   const dane = katalogTymczasowy();
   const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");

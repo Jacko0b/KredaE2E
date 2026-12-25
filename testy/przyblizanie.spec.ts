@@ -16,6 +16,7 @@ import {
   procentPrzyblizenia,
   przeciagnij,
   type Punkt,
+  rysowanie,
   wybierz,
 } from "./tablica";
 
@@ -237,7 +238,7 @@ test("przy 400% kreska ma ostre krawędzie, a nowa powstaje dokładnie pod kurso
 });
 
 for (const szerokosc of [1280, 320]) {
-  test(`przy szerokości ${szerokosc} px panel jest po prawej na dole i nie zasłania narzędzi ani kolorów`, async ({ page }) => {
+  test(`przy szerokości ${szerokosc} px panel jest po prawej na dole i nie zasłania narzędzi ani panelu rysowania`, async ({ page }) => {
     await page.setViewportSize({ width: szerokosc, height: 720 });
     await otworzTablice(page);
     const ramka = (await panel(page).boundingBox())!;
@@ -245,9 +246,9 @@ for (const szerokosc of [1280, 320]) {
     expect(ramka.y, "dolna połowa okna").toBeGreaterThan(360);
     expect(ramka.y + ramka.height).toBeLessThanOrEqual(720);
 
-    // Naciśnięcie aktywnego Ołówka otwiera kolory.
-    await page.getByRole("button", { name: "Ołówek" }).click();
-    for (const nazwa of ["Łapka", "Ołówek", "Gumka", "Czarny", "Fioletowy półprzezroczysty"]) {
+    // Naciśnięcie aktywnego „Rysowania” otwiera panel.
+    await rysowanie(page).click();
+    for (const nazwa of ["Łapka", "Rysowanie", "Gumka", "Ołówek", "Czarny", "Pomarańczowy"]) {
       const inny = (await page.getByRole("button", { name: nazwa }).boundingBox())!;
       const nachodza =
         inny.x < ramka.x + ramka.width &&

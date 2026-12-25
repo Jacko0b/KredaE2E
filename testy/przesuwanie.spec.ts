@@ -217,7 +217,8 @@ for (const narzedzie of ["Ołówek", "Gumka"] as const) {
       // Przeciągnięcie zaczyna się na znaku: gumka by go usunęła, a ołówek dodałby kreskę.
       await przesunMysza(page, sposob, { x: 630, y: 320 }, { x: 330, y: 420 });
       await oczekujZnaku(page, znak, -300, 100);
-      await expect(page.getByRole("button", { name: narzedzie })).toHaveAttribute("aria-pressed", "true");
+      const przycisk = page.getByRole("button", { name: narzedzie === "Gumka" ? "Gumka" : "Rysowanie" });
+      await expect(przycisk).toHaveAttribute("aria-pressed", "true");
 
       if (narzedzie === "Gumka") {
         await przeciagnij(page, { x: 330, y: 390 }, { x: 330, y: 450 });

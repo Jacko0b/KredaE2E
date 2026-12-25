@@ -14,7 +14,7 @@ import {
   wlasciciel,
   zaproszona,
 } from "./dwie-osoby";
-import { dokrecDo, otworzTablice, przeciagnij, przekroj, type Punkt, wybierz, wybierzKolor } from "./tablica";
+import { dokrecDo, otworzTablice, przeciagnij, przekroj, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
 
 // Każde konto liczy celowo powolny skrót hasła.
 test.describe.configure({ timeout: 90_000 });
@@ -69,7 +69,7 @@ test("jedno przeciągnięcie gumką usuwa całe kreski jedną zmianą, u innych 
   await wybierz(ola.page, "Ołówek");
   for (const y of [260, 330, 450]) await narysuj(ola.page, y);
   // Pionowa kreska przecina dwie usuwane, ale gumka jej nie dotyka.
-  await wybierzKolor(ola.page, "Czerwony");
+  await wybierzWPanelu(ola.page, "Ołówek", "Czerwony");
   await przeciagnij(ola.page, { x: 650, y: 230 }, { x: 650, y: 380 });
   const usuwane = [...poziomo(260), ...poziomo(330)];
   const pionowa = [230, 260, 330, 380].map((y) => ({ x: 650, y }));

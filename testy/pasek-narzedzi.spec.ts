@@ -3,14 +3,14 @@
  * Potrzebuje grup (role="group") o nazwach „Narzędzia” i „Przybliżenie”, bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { otworzTablice, wybierz } from "./tablica";
+import { otworzTablice } from "./tablica";
 
-const NARZEDZIA = ["Zaznaczanie", "Łapka", "Ołówek", "Gumka", "Obraz", "Tekst"];
-const DZIALAJACE = ["Łapka", "Ołówek", "Gumka"] as const;
+const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Obraz", "Tekst"];
+const DZIALAJACE = ["Łapka", "Rysowanie", "Gumka"];
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
 const ZOLTY = "rgb(255, 204, 0)";
 
-const pasek = (page: Page) => page.getByRole("group", { name: "Narzędzia" });
+const pasek = (page: Page) => page.getByRole("group", { name: "Narzędzia", exact: true });
 const przyblizanie = (page: Page) => page.getByRole("group", { name: "Przybliżenie" });
 const narzedzie = (page: Page, nazwa: string) => pasek(page).getByRole("button", { name: nazwa, exact: true });
 
@@ -103,17 +103,19 @@ test("tylko aktywne narzędzie ma żółte tło i aria-pressed", async ({ page }
     }
   }
 
-  await oczekujAktywnego("Ołówek");
+  await oczekujAktywnego("Rysowanie");
   for (const nazwa of DZIALAJACE) {
-    await wybierz(page, nazwa);
+    await narzedzie(page, nazwa).click();
+    await page.keyboard.press("Escape"); // „Rysowanie” otwiera panel
+    await page.mouse.move(600, 400);
     await oczekujAktywnego(nazwa);
   }
 });
 
 test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest widoczny", async ({ page }) => {
   await otworzTablice(page);
-  // Ołówek jest aktywny od wejścia, więc wybieramy go na końcu, po innym narzędziu.
-  for (const nazwa of ["Łapka", "Gumka", "Ołówek"]) {
+  // „Rysowanie” jest aktywne od wejścia, więc wybieramy je na końcu, po innym narzędziu.
+  for (const nazwa of ["Łapka", "Gumka", "Rysowanie"]) {
     const przycisk = narzedzie(page, nazwa);
     for (let i = 0; i < 30 && !(await przycisk.evaluate((e) => e === document.activeElement)); i++) {
       await page.keyboard.press("Tab");
