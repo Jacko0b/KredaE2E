@@ -9,6 +9,7 @@ const NARZEDZIA = ["Zaznaczanie", "Łapka", "Ołówek", "Gumka", "Obraz", "Tekst
 const DZIALAJACE = ["Łapka", "Ołówek", "Gumka"] as const;
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
 const ZOLTY = "rgb(255, 204, 0)";
+const TELEFONY_W_PIONIE = [[360, 740], [412, 839]];
 
 const pasek = (page: Page) => page.getByRole("group", { name: "Narzędzia" });
 const przyblizanie = (page: Page) => page.getByRole("group", { name: "Przybliżenie" });
@@ -56,8 +57,8 @@ for (const [width, height] of [[820, 1180], [1440, 900]]) {
   });
 }
 
-// 620×400 to niskie i wąskie okno, w którym poziomy pasek i przybliżanie są najbliżej siebie.
-for (const [width, height] of [[844, 390], [620, 400]]) {
+// 620×400 to niskie i wąskie okno, a 360×740 i 412×839 to telefon w pionie: tam przybliżanie stoi nad paskiem.
+for (const [width, height] of [[844, 390], [620, 400], ...TELEFONY_W_PIONIE]) {
   test(`w oknie ${width}×${height} pasek leży poziomo na dole, na środku`, async ({ page }) => {
     await otworzWOknie(page, width, height);
     const caly = await ramka(pasek(page));
@@ -75,19 +76,42 @@ for (const [width, height] of [[844, 390], [620, 400]]) {
   });
 }
 
-test("przyciski narzędzi i przybliżania mają polskie nazwy i co najmniej 44×44 px", async ({ page }) => {
+test("przyciski narzędzi i przybliżania mają polskie nazwy i co najmniej 44×44 px i mieszczą się w oknie", async ({ page }) => {
   await otworzTablice(page);
-  for (const [width, height] of [[820, 1180], [1440, 900], [844, 390]]) {
+  for (const [width, height] of [[820, 1180], [1440, 900], [844, 390], ...TELEFONY_W_PIONIE]) {
     await page.setViewportSize({ width, height });
     const przyciski = [
       ...NARZEDZIA.map((nazwa) => [nazwa, narzedzie(page, nazwa)] as const),
       ...PRZYBLIZANIE.map((nazwa) => [nazwa, przyblizanie(page).getByRole("button", { name: nazwa, exact: true })] as const),
     ];
+    for (const [nazwa, element] of [["pasek", pasek(page)], ["panel przybliżania", przyblizanie(page)]] as const) {
+      await expect(element, `${nazwa} w oknie ${width}×${height}`).toBeInViewport({ ratio: 1 });
+    }
     for (const [nazwa, przycisk] of przyciski) {
+      await expect(przycisk, `${nazwa} w oknie ${width}×${height}`).toBeInViewport({ ratio: 1 });
       const { width: szerokosc, height: wysokosc } = await ramka(przycisk);
       expect(szerokosc, `${nazwa} w oknie ${width}×${height}: szerokość`).toBeGreaterThanOrEqual(44);
       expect(wysokosc, `${nazwa} w oknie ${width}×${height}: wysokość`).toBeGreaterThanOrEqual(44);
     }
+  }
+});
+
+test.describe("dotykiem na telefonie", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  for (const [width, height] of TELEFONY_W_PIONIE) {
+    // Bez `force`: tap() czeka, aż przycisku nic nie zasłania.
+    test(`w oknie ${width}×${height} palec trafia w przyciski przybliżania i narzędzi`, async ({ page }) => {
+      await otworzWOknie(page, width, height);
+      for (const [nazwa, procent] of [["Oddal", "75%"], ["Przybliż", "100%"]]) {
+        await przyblizanie(page).getByRole("button", { name: nazwa, exact: true }).tap();
+        await expect(przyblizanie(page)).toContainText(procent);
+      }
+      for (const nazwa of DZIALAJACE) {
+        await narzedzie(page, nazwa).tap();
+        await expect(narzedzie(page, nazwa)).toHaveAttribute("aria-pressed", "true");
+      }
+    });
   }
 });
 
