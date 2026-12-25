@@ -170,6 +170,21 @@ test.describe("gęstość i rozmiar okna", () => {
   });
 });
 
+test("wyjście kursorem poza okno z wciśniętym przyciskiem nie urywa kreski", async ({ page }) => {
+  await otworzTablice(page);
+  await wybierz(page, "Ołówek");
+  await page.mouse.move(500, 400);
+  await page.mouse.down();
+  await page.mouse.move(500, -200, { steps: 10 });
+  await page.mouse.move(800, -200, { steps: 10 });
+  await page.mouse.move(800, 400, { steps: 10 });
+  await page.mouse.move(1000, 400, { steps: 10 });
+  await page.mouse.up();
+
+  await oczekujKreski(page, { x: 500, y: 250 }, { x: 800, y: 250 }, { x: 900, y: 400 });
+  await oczekujPustki(page, { x: 650, y: 250 });
+});
+
 test("rysowanie i gumka nie renderują ponownie komponentów Reacta", async ({ page }) => {
   // React zgłasza każde zatwierdzenie renderowania narzędziom programisty, także w zbudowanej aplikacji.
   await page.addInitScript(() => {
