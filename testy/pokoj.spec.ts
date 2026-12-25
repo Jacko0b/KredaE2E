@@ -615,3 +615,18 @@ test("po SIGTERM z wieloma czekającymi dużymi listami serwer kończy w 5 sekun
   const brakujace = potwierdzone.filter(({ elementy }) => !elementy.every((e) => wBazie.has(e.id)));
   expect(brakujace.map(({ id }) => id), "potwierdzone listy, których nie ma w bazie").toEqual([]);
 });
+
+test("usunięcie elementu, którego już nie ma, nie blokuje reszty listy", async () => {
+  const { miejsce, osoby } = await tablicaZOsobami(2);
+  const [ola, kuba] = await otworzKarty(miejsce, osoby);
+  for (const karta of [ola, kuba]) await karta.patrz([TU]);
+  const [dawna, druga, nowa] = [kreska(TU), kreska(TU), kreska(TU)];
+  await ola.zapisz([dodaj(dawna), dodaj(druga)]);
+  await ola.zapisz([{ operacja: "usun", id: dawna.id }]);
+
+  await ola.zapisz([{ operacja: "usun", id: dawna.id }, { operacja: "usun", id: druga.id }, dodaj(nowa)]);
+
+  await kuba.zmianaElementu(druga.id, "usun");
+  await kuba.zmianaElementu(nowa.id);
+  expect(idElementow(await (await Karta.otworz(miejsce, osoby[1])).patrz([TU]))).toEqual([nowa.id]);
+});

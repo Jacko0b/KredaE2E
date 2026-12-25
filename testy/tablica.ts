@@ -1,4 +1,4 @@
-/** Wspólne dla testów płótna: otwarcie tablicy, wybór narzędzia, przeciąganie, dotyk, gęsty ekran i pomiar płynności. */
+/** Wspólne dla testów płótna: otwarcie tablicy, wybór narzędzia, przybliżanie, przeciąganie, dotyk, gęsty ekran i pomiar płynności. */
 import { type CDPSession, expect, type Page } from "@playwright/test";
 import { nowaTablica, zalogujPrzegladarke } from "./konta";
 import { policzPiksele } from "./piksele";
@@ -27,6 +27,33 @@ export async function wybierzKolor(page: Page, nazwa: string) {
 
 export async function dwieKlatki(page: Page) {
   await page.evaluate(() => new Promise((dalej) => requestAnimationFrame(() => requestAnimationFrame(dalej))));
+}
+
+export const panelPrzyblizenia = (page: Page) => page.getByRole("group", { name: "Przybliżenie" });
+export const napisPrzyblizenia = (page: Page) => panelPrzyblizenia(page).getByText(/^\d+%$/);
+export const procentPrzyblizenia = async (page: Page) => parseInt(await napisPrzyblizenia(page).innerText(), 10);
+
+/** Kręci kółkiem i czeka, aż strona dostanie zdarzenie i je narysuje. `klawisz` to trzymany Ctrl lub Cmd. */
+export async function kolko(page: Page, deltaY: number, klawisz: "Control" | "Meta" = "Control") {
+  const licznik = () => page.evaluate(() => (window as unknown as { kolka: number }).kolka);
+  await page.evaluate(() => {
+    const okno = window as unknown as { kolka?: number };
+    if (okno.kolka !== undefined) return;
+    okno.kolka = 0;
+    window.addEventListener("wheel", () => okno.kolka!++, { capture: true });
+  });
+  const przed = await licznik();
+  await page.keyboard.down(klawisz);
+  await page.mouse.wheel(0, deltaY);
+  await expect.poll(licznik, "kółko dotarło do strony").toBeGreaterThan(przed);
+  await page.keyboard.up(klawisz);
+  await dwieKlatki(page);
+}
+
+/** Kręci, aż napis pokaże granicę zakresu. */
+export async function dokrecDo(page: Page, granica: 50 | 400) {
+  for (let i = 0; i < 20 && (await procentPrzyblizenia(page)) !== granica; i++) await kolko(page, granica === 400 ? -100 : 100);
+  await expect(napisPrzyblizenia(page)).toHaveText(`${granica}%`);
 }
 
 /**
