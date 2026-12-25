@@ -2,8 +2,8 @@
  * KRE-020 (F05): zakreślacz z równą przezroczystością, sprawdzany po pikselach, także w drugiej przeglądarce.
  *
  * Z projektu ekranu test zakłada: w pasku „Narzędzia” przycisk „Rysowanie” (aria-pressed, otwiera i zamyka panel),
- * grupę „Narzędzia rysowania” z przyciskami „Ołówek” i „Zakreślacz”, przy zakreślaczu grupę „Szerokość zakreślacza”
- * („Wąska”, „Średnia”, „Szeroka”) i „Kolor zakreślacza” („Żółty”, „Różowy”), a przy ołówku „Kolor ołówka”.
+ * grupę „Narzędzia rysowania” z przyciskami „Ołówek” i „Zakreślacz”, przy zakreślaczu suwak „Grubość zakreślacza”
+ * i grupę „Kolor zakreślacza” („Żółty”, „Różowy”), a przy ołówku „Kolor ołówka”.
  * Wybory mają aria-pressed. Escape zamyka panel. Nowych data-testid nie trzeba.
  */
 import { expect, type Page, test } from "@playwright/test";
@@ -11,6 +11,7 @@ import { type Kolor, oczekujKoloru, oczekujPolaczenia, oczekujPustki, wlasciciel
 import { sprzatajPoTestach } from "./serwer";
 import {
   dwieKlatki,
+  otworzPanel,
   otworzTablice,
   panelRysowania,
   poziomo,
@@ -18,8 +19,10 @@ import {
   przekroj,
   type Punkt,
   rysowanie,
+  suwakGrubosci,
   wPanelu,
   wybierzWPanelu,
+  zamknijPanel,
 } from "./tablica";
 
 sprzatajPoTestach();
@@ -57,6 +60,13 @@ async function oczekujKreski(page: Page, y: number, kolor: Kolor, szerokosc: num
   const obok = szerokosc / 2 + 3;
   await oczekujKoloru(page, kolor, naWysokosci(y - wSrodku, y, y + wSrodku));
   await oczekujPustki(page, naWysokosci(y - obok, y + obok));
+}
+
+async function ustawZakreslacz(page: Page, grubosc: number) {
+  await otworzPanel(page);
+  await wPanelu(page, "Zakreślacz").click();
+  await suwakGrubosci(page, "zakreślacza").fill(String(grubosc));
+  await zamknijPanel(page);
 }
 
 test("zakreślacz wybiera się w górnym pasku, jest żółty, gdy aktywny, i zastępuje fioletowy ołówka", async ({ page }) => {
@@ -134,7 +144,7 @@ test("zakreślacz i ołówek mają osobne szerokości i kolory", async ({ page }
   await otworzTablice(page);
   const grubosc = async (y: number) => (await przekroj(page, { x: 400, y }, 25)).grubosc;
 
-  await wybierzWPanelu(page, "Zakreślacz", "Wąska");
+  await ustawZakreslacz(page, 12);
   await narysuj(page, ...odcinek(220));
   await oczekujKreski(page, 220, ZOLTY, 12);
 
@@ -146,13 +156,13 @@ test("zakreślacz i ołówek mają osobne szerokości i kolory", async ({ page }
 
   await rysowanie(page).click();
   await wPanelu(page, "Zakreślacz").click();
-  await expect(wPanelu(page, "Wąska")).toHaveAttribute("aria-pressed", "true");
+  await expect(suwakGrubosci(page, "zakreślacza")).toHaveValue("12");
   await expect(wPanelu(page, "Żółty")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
   await narysuj(page, ...odcinek(400));
   await oczekujKreski(page, 400, ZOLTY, 12);
 
-  await wybierzWPanelu(page, "Szeroka");
+  await ustawZakreslacz(page, 32);
   await narysuj(page, ...odcinek(490));
   await oczekujKreski(page, 490, ZOLTY, 32);
 
@@ -187,7 +197,8 @@ test("druga osoba widzi tę samą przezroczystość i szerokość na żywo, po p
   const ola = await wlasciciel(browser);
   const kuba = await zaproszona(browser, ola);
   for (const { page } of [ola, kuba]) await oczekujPolaczenia(page);
-  await wybierzWPanelu(ola.page, "Zakreślacz", "Szeroka", "Różowy");
+  await ustawZakreslacz(ola.page, 32);
+  await wybierzWPanelu(ola.page, "Różowy");
 
   // Kreska wraca przez własny początek, więc ma przecięcie w (500, 310).
   await prowadz(ola.page, ...odcinek(310), { x: 700, y: 430 }, { x: 500, y: 430 }, { x: 500, y: 220 });

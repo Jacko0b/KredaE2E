@@ -336,7 +336,7 @@ test("kolor można wybrać samą klawiaturą", async ({ page }) => {
     await page.keyboard.press("Tab");
   }
   await page.keyboard.press("Enter"); // otwiera panel
-  for (const _ of ["Ołówek", "Zakreślacz", "Czarny", "Czerwony"]) await page.keyboard.press("Tab");
+  for (const _ of ["Ołówek", "Zakreślacz", "suwak grubości", "Czarny", "Czerwony"]) await page.keyboard.press("Tab");
   await expect(czerwony).toBeFocused();
   await page.keyboard.press("Enter");
 
