@@ -1,7 +1,7 @@
 /**
  * Przybliżanie: Ctrl lub Cmd z kółkiem, dwa palce i przyciski z procentem. Widok test poznaje po pikselach: mierzy
  * prostokąt zajęty przez narysowany znak. Potrzebuje grupy (role="group") o nazwie „Przybliżenie” z przyciskami
- * „Pomniejsz” i „Powiększ” oraz procentem zapisanym jako „100%”, bez nowych data-testid.
+ * „Oddal” i „Przybliż” oraz procentem zapisanym jako „100%”, bez nowych data-testid.
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { dwieKlatki, otworzTablice, przeciagnij, type Punkt, wybierz } from "./tablica";
@@ -10,13 +10,13 @@ type Prostokat = { x0: number; y0: number; x1: number; y1: number };
 
 // Okno 1280×720. Płótno zajmuje je całe, więc jego środek to środek okna.
 const SRODEK = { x: 640, y: 360 };
-// Fragment okna bez nagłówka i dolnych paneli.
-const POLE = { x: 0, y: 80, width: 1280, height: 520 };
+// Fragment okna bez nagłówka, paska narzędzi z lewej i dolnych paneli.
+const POLE = { x: 96, y: 80, width: 1184, height: 520 };
 
 const panel = (page: Page) => page.getByRole("group", { name: "Przybliżenie" });
 const napis = (page: Page) => panel(page).getByText(/^\d+%$/);
-const pomniejsz = (page: Page) => panel(page).getByRole("button", { name: "Pomniejsz" });
-const powieksz = (page: Page) => panel(page).getByRole("button", { name: "Powiększ" });
+const pomniejsz = (page: Page) => panel(page).getByRole("button", { name: "Oddal" });
+const powieksz = (page: Page) => panel(page).getByRole("button", { name: "Przybliż" });
 const procent = async (page: Page) => parseInt(await napis(page).innerText(), 10);
 
 /** Prostokąt wokół wszystkiego, co narysowane we fragmencie okna. Blade kropki tła są pomijane. */
