@@ -292,8 +292,8 @@ for (const szerokosc of [1280, 320]) {
     expect(ramka.y, "dolna połowa okna").toBeGreaterThan(360);
     expect(ramka.y + ramka.height).toBeLessThanOrEqual(720);
 
-    // Kolory są otwarte, gdy mysz jest nad Ołówkiem.
-    await page.getByRole("button", { name: "Ołówek" }).hover();
+    // Naciśnięcie aktywnego Ołówka otwiera kolory.
+    await page.getByRole("button", { name: "Ołówek" }).click();
     for (const nazwa of ["Łapka", "Ołówek", "Gumka", "Czarny", "Fioletowy półprzezroczysty"]) {
       const inny = (await page.getByRole("button", { name: nazwa }).boundingBox())!;
       const nachodza =

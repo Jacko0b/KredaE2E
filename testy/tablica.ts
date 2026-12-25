@@ -11,9 +11,10 @@ export async function otworzTablice(page: Page) {
   await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
 }
 
-// Po wyborze mysz wraca na tablicę, żeby nad narzędziem nie został otwarty panel kolorów.
+// Wybór Ołówka otwiera panel kolorów, więc Escape go zamyka, żeby nie zasłaniał zrzutów i pomiarów.
 export async function wybierz(page: Page, nazwa: "Ołówek" | "Gumka" | "Łapka") {
   await page.getByRole("button", { name: nazwa }).click();
+  if (nazwa === "Ołówek") await page.keyboard.press("Escape");
   const okno = page.viewportSize()!;
   await page.mouse.move(okno.width / 2, okno.height / 2);
   await dwieKlatki(page);
@@ -21,6 +22,34 @@ export async function wybierz(page: Page, nazwa: "Ołówek" | "Gumka" | "Łapka"
 
 export async function dwieKlatki(page: Page) {
   await page.evaluate(() => new Promise((dalej) => requestAnimationFrame(() => requestAnimationFrame(dalej))));
+}
+
+/**
+ * Przekrój pionowy przez ekran w punkcie (x, y): ile pikseli CSS jest zamalowanych (grubość poziomej kreski)
+ * i na jakiej wysokości leży środek farby. Blade kropki tła są pomijane.
+ */
+export async function przekroj(page: Page, { x, y }: Punkt, polowa = 15): Promise<{ grubosc: number; srodek: number }> {
+  const obraz = await page.screenshot({ clip: { x, y: y - polowa, width: 1, height: 2 * polowa } });
+  return page.evaluate(
+    async ({ dane, gora, wysokosc }) => {
+      const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
+      const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
+      const plotno = new OffscreenCanvas(bitmapa.width, bitmapa.height).getContext("2d")!;
+      plotno.drawImage(bitmapa, 0, 0);
+      const piksele = plotno.getImageData(0, 0, bitmapa.width, bitmapa.height).data;
+      const skala = bitmapa.height / wysokosc;
+      let farba = 0;
+      let moment = 0;
+      for (let i = 0; i < piksele.length; i += 4) {
+        const krycie = 1 - Math.min(piksele[i], piksele[i + 1], piksele[i + 2]) / 255;
+        if (krycie < 0.2) continue;
+        farba += krycie;
+        moment += krycie * Math.floor(i / 4 / bitmapa.width);
+      }
+      return { grubosc: farba / bitmapa.width / skala, srodek: farba ? gora + (moment / farba + 0.5) / skala : NaN };
+    },
+    { dane: obraz.toString("base64"), gora: y - polowa, wysokosc: 2 * polowa },
+  );
 }
 
 export async function przeciagnij(page: Page, od: Punkt, ...przez: Punkt[]) {
