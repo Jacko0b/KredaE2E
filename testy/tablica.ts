@@ -13,6 +13,7 @@ export async function otworzTablice(page: Page) {
   await nowaTablica(page);
 }
 
+export const pasekNarzedzi = (page: Page) => page.getByRole("group", { name: "Narzędzia", exact: true });
 export const rysowanie = (page: Page) => page.getByRole("button", { name: "Rysowanie", exact: true });
 export const panelRysowania = (page: Page) => page.getByRole("group", { name: "Narzędzia rysowania" });
 export const wPanelu = (page: Page, nazwa: string) =>

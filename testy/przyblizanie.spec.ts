@@ -19,6 +19,7 @@ import {
   rysowanie,
   wybierz,
 } from "./tablica";
+import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
 // Okno 1280×720. Płótno zajmuje je całe, więc jego środek to środek okna.
 const SRODEK = { x: 640, y: 360 };
@@ -241,21 +242,16 @@ for (const szerokosc of [1280, 320]) {
   test(`przy szerokości ${szerokosc} px panel jest po prawej na dole i nie zasłania narzędzi ani panelu rysowania`, async ({ page }) => {
     await page.setViewportSize({ width: szerokosc, height: 720 });
     await otworzTablice(page);
-    const ramka = (await panel(page).boundingBox())!;
-    expect(szerokosc - (ramka.x + ramka.width), "odstęp od prawej").toBeCloseTo(16, 0);
-    expect(ramka.y, "dolna połowa okna").toBeGreaterThan(360);
-    expect(ramka.y + ramka.height).toBeLessThanOrEqual(720);
+    const { x, y, width, height } = await ramka(panel(page));
+    expect(szerokosc - (x + width), "odstęp od prawej").toBeCloseTo(16, 0);
+    expect(y, "dolna połowa okna").toBeGreaterThan(360);
+    expect(y + height).toBeLessThanOrEqual(720);
 
     // Naciśnięcie aktywnego „Rysowania” otwiera panel.
     await rysowanie(page).click();
-    for (const nazwa of ["Łapka", "Rysowanie", "Gumka", "Ołówek", "Czarny", "Pomarańczowy"]) {
-      const inny = (await page.getByRole("button", { name: nazwa }).boundingBox())!;
-      const nachodza =
-        inny.x < ramka.x + ramka.width &&
-        ramka.x < inny.x + inny.width &&
-        inny.y < ramka.y + ramka.height &&
-        ramka.y < inny.y + inny.height;
-      expect(nachodza, `panel nachodzi na „${nazwa}”`).toBe(false);
-    }
+    const przyciski = ["Łapka", "Rysowanie", "Gumka", "Ołówek", "Czarny", "Pomarańczowy"].map(
+      (nazwa) => [nazwa, page.getByRole("button", { name: nazwa })] as const,
+    );
+    await oczekujBrakuNachodzenia(panel(page), Object.fromEntries(przyciski), "panel");
   });
 }

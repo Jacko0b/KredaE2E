@@ -5,17 +5,20 @@
  * „Obecność”. Bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { obecnosc, oczekujPolaczenia, stan } from "./dwie-osoby";
 import { policzPiksele } from "./piksele";
 import {
   dwieKlatki,
   otworzTablice,
   panelPrzyblizenia,
   panelRysowania as panel,
+  pasekNarzedzi,
   przekroj,
   rysowanie,
   wPanelu,
   wybierz,
 } from "./tablica";
+import { oczekujBrakuNachodzenia, type Ramka, ramka } from "./uklad";
 
 const KOLORY = ["Czarny", "Czerwony", "Zielony", "Niebieski", "Pomarańczowy"];
 
@@ -27,11 +30,6 @@ async function oczekujOtwartego(page: Page, kiedy: string) {
 async function oczekujZamknietego(page: Page, kiedy: string) {
   await expect(panel(page), kiedy).toBeHidden();
   await expect(rysowanie(page), kiedy).toHaveAttribute("aria-expanded", "false");
-}
-
-async function ramka(element: Locator) {
-  await expect(element).toBeVisible();
-  return (await element.boundingBox())!;
 }
 
 test("panel otwiera kliknięcie i Enter na „Rysowaniu”, a samo najechanie myszą nie", async ({ page }) => {
@@ -188,31 +186,31 @@ test("próbki mają 44×44 px, a wybrana ma pierścień i aria-pressed", async (
 
 const DLUGA_NAZWA = "Plany na przyszły rok, pomysły zespołu i wszystko, co się jeszcze nie zmieściło";
 
-type Ramka = Awaited<ReturnType<typeof ramka>>;
-const pasek = (page: Page) => page.getByRole("group", { name: "Narzędzia", exact: true });
-const obecnosc = (page: Page) => page.getByRole("region", { name: "Obecność" });
-
-// Trzy miejsca, w których może stać panel. Każde sprawdza ramkę `a` względem tego, przy czym panel ma stać.
-async function nadPoziomymPaskiem(page: Page, a: Ramka, pod: Locator) {
-  const { width } = page.viewportSize()!;
-  expect(a.x + a.width / 2, "środek w poziomie").toBeCloseTo(width / 2, 0);
-  expect((await ramka(pod)).y - (a.y + a.height), "odstęp od tego, co pod panelem").toBeCloseTo(8, 0);
+function oczekujSrodkaWPoziomie(page: Page, { x, width }: Ramka) {
+  expect(x + width / 2, "środek w poziomie").toBeCloseTo(page.viewportSize()!.width / 2, 0);
 }
 
-async function zPrawejPionowegoPaska(page: Page, a: Ramka) {
-  const obok = await ramka(pasek(page));
-  expect(a.x - (obok.x + obok.width), "odstęp od paska").toBeCloseTo(8, 0);
-  expect(a.y, "odstęp od góry").toBeCloseTo(72, 0);
+// Trzy miejsca, w których może stać panel.
+async function nadPoziomymPaskiem(page: Page, ramkaPanelu: Ramka, podPanelem: Locator) {
+  oczekujSrodkaWPoziomie(page, ramkaPanelu);
+  const odstep = (await ramka(podPanelem)).y - (ramkaPanelu.y + ramkaPanelu.height);
+  expect(odstep, "odstęp od tego, co pod panelem").toBeCloseTo(8, 0);
 }
 
-async function wRzedzieZNaglowkiem(page: Page, a: Ramka) {
-  expect(a.x + a.width / 2, "środek w poziomie").toBeCloseTo(page.viewportSize()!.width / 2, 0);
-  expect(a.y, "odstęp od góry").toBeCloseTo(16, 0);
+async function zPrawejPionowegoPaska(page: Page, ramkaPanelu: Ramka) {
+  const ramkaPaska = await ramka(pasekNarzedzi(page));
+  expect(ramkaPanelu.x - (ramkaPaska.x + ramkaPaska.width), "odstęp od paska").toBeCloseTo(8, 0);
+  expect(ramkaPanelu.y, "odstęp od góry").toBeCloseTo(72, 0);
 }
 
-const OKNA: [number, number, (page: Page, a: Ramka) => Promise<void>][] = [
-  [390, 844, (page, a) => nadPoziomymPaskiem(page, a, panelPrzyblizenia(page))],
-  [844, 390, (page, a) => nadPoziomymPaskiem(page, a, pasek(page))],
+async function wRzedzieZNaglowkiem(page: Page, ramkaPanelu: Ramka) {
+  oczekujSrodkaWPoziomie(page, ramkaPanelu);
+  expect(ramkaPanelu.y, "odstęp od góry").toBeCloseTo(16, 0);
+}
+
+const OKNA: [number, number, (page: Page, ramkaPanelu: Ramka) => Promise<void>][] = [
+  [390, 844, (page, ramkaPanelu) => nadPoziomymPaskiem(page, ramkaPanelu, panelPrzyblizenia(page))],
+  [844, 390, (page, ramkaPanelu) => nadPoziomymPaskiem(page, ramkaPanelu, pasekNarzedzi(page))],
   [600, 844, zPrawejPionowegoPaska],
   [700, 844, zPrawejPionowegoPaska],
   [820, 1180, zPrawejPionowegoPaska],
@@ -221,25 +219,21 @@ const OKNA: [number, number, (page: Page, a: Ramka) => Promise<void>][] = [
 
 /** Panel jest cały w oknie i nie ma części wspólnej z żadnym innym panelem. */
 async function oczekujWolnegoMiejsca(page: Page, kiedy: string) {
-  const a = await ramka(panel(page));
-  const { width, height } = page.viewportSize()!;
-  expect(a.x, `${kiedy}: lewa krawędź w oknie`).toBeGreaterThanOrEqual(0);
-  expect(a.y, `${kiedy}: górna krawędź w oknie`).toBeGreaterThanOrEqual(0);
-  expect(a.x + a.width, `${kiedy}: prawa krawędź w oknie`).toBeLessThanOrEqual(width);
-  expect(a.y + a.height, `${kiedy}: dolna krawędź w oknie`).toBeLessThanOrEqual(height);
+  const { x, y, width, height } = await ramka(panel(page));
+  const okno = page.viewportSize()!;
+  expect(x, `${kiedy}: lewa krawędź w oknie`).toBeGreaterThanOrEqual(0);
+  expect(y, `${kiedy}: górna krawędź w oknie`).toBeGreaterThanOrEqual(0);
+  expect(x + width, `${kiedy}: prawa krawędź w oknie`).toBeLessThanOrEqual(okno.width);
+  expect(y + height, `${kiedy}: dolna krawędź w oknie`).toBeLessThanOrEqual(okno.height);
 
   const inne = {
     "Obecność": obecnosc(page),
     "nagłówek": page.getByRole("heading", { name: DLUGA_NAZWA }).locator(".."),
     "przycisk „Zaproś”": page.getByRole("button", { name: "Zaproś" }),
-    "pasek narzędzi": pasek(page),
+    "pasek narzędzi": pasekNarzedzi(page),
     "panel przybliżania": panelPrzyblizenia(page),
   };
-  for (const [nazwa, element] of Object.entries(inne)) {
-    const b = await ramka(element);
-    const nachodza = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-    expect(nachodza, `${kiedy}: panel nachodzi na: ${nazwa}`).toBe(false);
-  }
+  await oczekujBrakuNachodzenia(panel(page), inne, `${kiedy}: panel`);
 }
 
 for (const [width, height, oczekujMiejsca] of OKNA) {
@@ -257,20 +251,20 @@ for (const [width, height, oczekujMiejsca] of OKNA) {
     });
     await page.setViewportSize({ width, height });
     await otworzTablice(page);
-    await expect(obecnosc(page).getByRole("status")).toHaveText("Połączono");
+    await oczekujPolaczenia(page);
     await rysowanie(page).click();
 
-    const a = await ramka(panel(page));
+    const ramkaPanelu = await ramka(panel(page));
     await oczekujWolnegoMiejsca(page, "po połączeniu");
-    await oczekujMiejsca(page, a);
+    await oczekujMiejsca(page, ramkaPanelu);
     await wPanelu(page, "Zakreślacz").click();
-    expect(await ramka(panel(page)), "panel nie zmienia miejsca ani wielkości po zmianie narzędzia").toEqual(a);
+    expect(await ramka(panel(page)), "panel nie zmienia miejsca ani wielkości po zmianie narzędzia").toEqual(ramkaPanelu);
 
     await rozlacz();
-    await expect(obecnosc(page).getByRole("status")).toHaveText("Rozłączono");
+    await expect(stan(page)).toHaveText("Rozłączono");
     await expect(obecnosc(page).getByRole("button", { name: "Połącz ponownie" })).toBeVisible();
     await oczekujWolnegoMiejsca(page, "po rozłączeniu");
-    expect(await ramka(panel(page)), "rozłączenie nie przesuwa panelu").toEqual(a);
+    expect(await ramka(panel(page)), "rozłączenie nie przesuwa panelu").toEqual(ramkaPanelu);
     expect(
       await obecnosc(page).evaluate((element) => element.scrollHeight - element.clientHeight),
       "cały tekst „Obecności” jest widoczny bez przewijania",

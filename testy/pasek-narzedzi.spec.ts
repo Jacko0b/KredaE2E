@@ -2,40 +2,29 @@
  * Pasek narzędzi: położenie zależne od rozmiaru okna, duże przyciski, żółte aktywne narzędzie i obsługa klawiaturą.
  * Potrzebuje grup (role="group") o nazwach „Narzędzia” i „Przybliżenie”, bez nowych data-testid.
  */
-import { expect, type Locator, type Page, test } from "@playwright/test";
-import { otworzTablice } from "./tablica";
+import { expect, type Page, test } from "@playwright/test";
+import { otworzTablice, panelPrzyblizenia as przyblizanie, pasekNarzedzi as pasek } from "./tablica";
+import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
 const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Obraz", "Tekst"];
 const DZIALAJACE = ["Łapka", "Rysowanie", "Gumka"];
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
 const ZOLTY = "rgb(255, 204, 0)";
 
-const pasek = (page: Page) => page.getByRole("group", { name: "Narzędzia", exact: true });
-const przyblizanie = (page: Page) => page.getByRole("group", { name: "Przybliżenie" });
 const narzedzie = (page: Page, nazwa: string) => pasek(page).getByRole("button", { name: nazwa, exact: true });
-
-async function ramka(element: Locator) {
-  await expect(element).toBeVisible();
-  return (await element.boundingBox())!;
-}
 
 async function otworzWOknie(page: Page, width: number, height: number) {
   await page.setViewportSize({ width, height });
   await otworzTablice(page);
 }
 
-async function oczekujBrakuNachodzenia(page: Page) {
+async function oczekujWolnegoPaska(page: Page) {
   const inne = {
     "nagłówek": page.getByRole("heading", { name: "Tablica bez nazwy" }).locator(".."),
     "przycisk „Zaproś”": page.getByRole("button", { name: "Zaproś" }),
     "przybliżanie": przyblizanie(page),
   };
-  const a = await ramka(pasek(page));
-  for (const [nazwa, element] of Object.entries(inne)) {
-    const b = await ramka(element);
-    const nachodza = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-    expect(nachodza, `pasek nachodzi na: ${nazwa}`).toBe(false);
-  }
+  await oczekujBrakuNachodzenia(pasek(page), inne, "pasek");
 }
 
 for (const [width, height] of [[820, 1180], [1440, 900]]) {
@@ -52,7 +41,7 @@ for (const [width, height] of [[820, 1180], [1440, 900]]) {
         przyciski[i - 1].y + przyciski[i - 1].height,
       );
     }
-    await oczekujBrakuNachodzenia(page);
+    await oczekujWolnegoPaska(page);
   });
 }
 
@@ -71,7 +60,7 @@ for (const [width, height] of [[844, 390], [620, 400]]) {
         przyciski[i - 1].x + przyciski[i - 1].width,
       );
     }
-    await oczekujBrakuNachodzenia(page);
+    await oczekujWolnegoPaska(page);
   });
 }
 
