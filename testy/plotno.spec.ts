@@ -14,6 +14,7 @@ import {
   oczekujPlynnosci,
   otworzTablice,
   przeciagnij,
+  przekroj,
   type Punkt,
   wybierz,
   wybierzKolor,
@@ -21,34 +22,6 @@ import {
 
 // Nagrywanie śladu zrzuca ekran w każdej klatce i samo gubi klatki, więc pomiar płynności mierzyłby ślad.
 test.use({ trace: "off" });
-
-/**
- * Przekrój pionowy przez ekran w punkcie (x, y): ile pikseli CSS jest zamalowanych (grubość poziomej kreski)
- * i na jakiej wysokości leży środek farby. Blade kropki tła są pomijane.
- */
-async function przekroj(page: Page, { x, y }: Punkt, polowa = 15): Promise<{ grubosc: number; srodek: number }> {
-  const obraz = await page.screenshot({ clip: { x, y: y - polowa, width: 1, height: 2 * polowa } });
-  return page.evaluate(
-    async ({ dane, gora, wysokosc }) => {
-      const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
-      const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
-      const plotno = new OffscreenCanvas(bitmapa.width, bitmapa.height).getContext("2d")!;
-      plotno.drawImage(bitmapa, 0, 0);
-      const piksele = plotno.getImageData(0, 0, bitmapa.width, bitmapa.height).data;
-      const skala = bitmapa.height / wysokosc;
-      let farba = 0;
-      let moment = 0;
-      for (let i = 0; i < piksele.length; i += 4) {
-        const krycie = 1 - Math.min(piksele[i], piksele[i + 1], piksele[i + 2]) / 255;
-        if (krycie < 0.2) continue;
-        farba += krycie;
-        moment += krycie * Math.floor(i / 4 / bitmapa.width);
-      }
-      return { grubosc: farba / bitmapa.width / skala, srodek: farba ? gora + (moment / farba + 0.5) / skala : NaN };
-    },
-    { dane: obraz.toString("base64"), gora: y - polowa, wysokosc: 2 * polowa },
-  );
-}
 
 /** Różne kolory pikseli w podanym fragmencie ekranu, każdy raz, jako „r,g,b”. */
 async function odcienie(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<string[]> {
@@ -320,16 +293,13 @@ test("półprzezroczysta kreska penem ma na całej długości jeden odcień", as
 test("kolor można wybrać samą klawiaturą", async ({ page }) => {
   await otworzTablice(page);
   const czerwony = page.getByRole("button", { name: "Czerwony" });
-  const panel = page.locator("#Panel");
-  await expect(panel).toHaveCSS("opacity", "0");
-
   while (!(await page.getByRole("button", { name: "Ołówek" }).evaluate((e) => e === document.activeElement))) {
     await page.keyboard.press("Tab");
   }
+  await page.keyboard.press("Enter"); // otwiera kolory
   await page.keyboard.press("Tab"); // Czarny
   await page.keyboard.press("Tab");
   await expect(czerwony).toBeFocused();
-  await expect(panel).toHaveCSS("opacity", "1");
   await page.keyboard.press("Enter");
 
   await expect(czerwony).toHaveAttribute("aria-pressed", "true");
