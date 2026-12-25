@@ -72,9 +72,9 @@ function obokSiatki(a: number, b: number): number {
 
 /**
  * Czeka, aż wzdłuż każdego z czterech brzegów okna będzie siatka od rogu do rogu o równych odstępach, a w niej kropka
- * w miejscu `faza` (liczona od lewego górnego rogu okna) z dokładnością do `luz` pikseli.
+ * w miejscu `faza` (liczona od lewego górnego rogu okna) z dokładnością do piksela.
  */
-async function oczekujSiatkiPrzyBrzegach(page: Page, faza = { x: 0, y: 0 }, luz = 1) {
+async function oczekujSiatkiPrzyBrzegach(page: Page, faza = { x: 0, y: 0 }) {
   const { width, height } = page.viewportSize()!;
   const pas = 2 * ODSTEP;
   const brzegi = [
@@ -93,7 +93,7 @@ async function oczekujSiatkiPrzyBrzegach(page: Page, faza = { x: 0, y: 0 }, luz 
       for (const odstep of odstepy(siatka)) {
         expect(Math.abs(odstep - ODSTEP), `odstęp ${odstep}, brzeg ${nazwa}`).toBeLessThanOrEqual(0.25);
       }
-      expect(obokSiatki(siatka[0].srodek, faza[os]), `miejsce kropek, brzeg ${nazwa}`).toBeLessThanOrEqual(luz);
+      expect(obokSiatki(siatka[0].srodek, faza[os]), `miejsce kropek, brzeg ${nazwa}`).toBeLessThanOrEqual(1);
     }).toPass({ timeout: 5000 });
   }
 }
@@ -177,8 +177,11 @@ for (const { strona, dx, dy } of STRONY) {
     await page.mouse.wheel(dx, dy);
 
     // Widok poszedł o (dx, dy), więc kropki na ekranie o tyle samo w przeciwną stronę.
-    // Luz 2 px, bo płótno oddaje skalę w pojedynczej precyzji. Nieprzesunięty widok różniłby się o 10 px.
-    await oczekujSiatkiPrzyBrzegach(page, { x: -dx, y: -dy }, 2);
+    await oczekujSiatkiPrzyBrzegach(page, { x: -dx, y: -dy });
+
+    // Mały ruch dorysowuje tylko odsłonięte paski, które muszą pasować do przesuniętej reszty obrazu.
+    await page.mouse.wheel(37, 23);
+    await oczekujSiatkiPrzyBrzegach(page, { x: -dx - 37, y: -dy - 23 });
   });
 }
 
