@@ -4,7 +4,7 @@
  * „Oddal” i „Przybliż” oraz procentem zapisanym jako „100%”, bez nowych data-testid.
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
-import { farba, piksele, POLE, type Prostokat } from "./piksele";
+import { farba, POLE, policzPiksele, type Prostokat } from "./piksele";
 import { dotyk, dwieKlatki, otworzTablice, przeciagnij, type Punkt, wybierz } from "./tablica";
 
 // Okno 1280×720. Płótno zajmuje je całe, więc jego środek to środek okna.
@@ -216,14 +216,16 @@ test("przy 400% kreska ma ostre krawędzie, a nowa powstaje dokładnie pod kurso
   await expect(napis(page)).toHaveText("400%");
 
   /** Ile pikseli w pionowym przekroju kreski jest pełnych, a ile to półcienie na krawędziach. */
-  async function przekroj() {
-    const pion = await piksele(page, { x: SRODEK.x + 20, y: SRODEK.y - 20, width: 1, height: 40 });
-    const krycia = Array.from({ length: pion.height }, (_, i) => 1 - pion.data[4 * i] / 255);
-    return { pelne: krycia.filter((k) => k > 0.9).length, polcienie: krycia.filter((k) => k > 0.2 && k <= 0.9).length };
+  function ostroscKrawedzi() {
+    const wycinek = { x: SRODEK.x + 20, y: SRODEK.y - 20, width: 1, height: 40 };
+    return policzPiksele(page, wycinek, ({ height, data }) => {
+      const krycia = Array.from({ length: height }, (_, i) => 1 - data[4 * i] / 255);
+      return { pelne: krycia.filter((k) => k > 0.9).length, polcienie: krycia.filter((k) => k > 0.2 && k <= 0.9).length };
+    });
   }
   // Kreska 3 px przy 100% ma przy 400% 12 px. Rozciągnięty obraz miałby po kilka pikseli półcienia z każdej strony.
-  await expect.poll(async () => (await przekroj()).pelne, "pełne piksele kreski").toBeGreaterThanOrEqual(10);
-  const { pelne, polcienie } = await przekroj();
+  await expect.poll(async () => (await ostroscKrawedzi()).pelne, "pełne piksele kreski").toBeGreaterThanOrEqual(10);
+  const { pelne, polcienie } = await ostroscKrawedzi();
   expect(pelne).toBeLessThanOrEqual(13);
   expect(polcienie, "rozmyte piksele na obu krawędziach razem").toBeLessThanOrEqual(2);
 

@@ -1,7 +1,7 @@
 /** Wspólne dla testów płótna: otwarcie tablicy, wybór narzędzia, przeciąganie, dotyk, gęsty ekran i pomiar płynności. */
 import { type CDPSession, expect, type Page } from "@playwright/test";
 import { zalogujPrzegladarke } from "./kreda";
-import { piksele } from "./piksele";
+import { policzPiksele } from "./piksele";
 
 export type Punkt = { x: number; y: number };
 
@@ -30,16 +30,19 @@ export async function dwieKlatki(page: Page) {
  * i na jakiej wysokości leży środek farby. Blade kropki tła są pomijane.
  */
 export async function przekroj(page: Page, { x, y }: Punkt, polowa = 15): Promise<{ grubosc: number; srodek: number }> {
-  const { width, height, data } = await piksele(page, { x, y: y - polowa, width: 1, height: 2 * polowa });
+  const wycinek = { x, y: y - polowa, width: 1, height: 2 * polowa };
+  const { width, height, farba, moment } = await policzPiksele(page, wycinek, ({ width, height, data }) => {
+    let farba = 0;
+    let moment = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const krycie = 1 - Math.min(data[i], data[i + 1], data[i + 2]) / 255;
+      if (krycie < 0.2) continue;
+      farba += krycie;
+      moment += krycie * Math.floor(i / 4 / width);
+    }
+    return { width, height, farba, moment };
+  });
   const skala = height / (2 * polowa);
-  let farba = 0;
-  let moment = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    const krycie = 1 - Math.min(data[i], data[i + 1], data[i + 2]) / 255;
-    if (krycie < 0.2) continue;
-    farba += krycie;
-    moment += krycie * Math.floor(i / 4 / width);
-  }
   return { grubosc: farba / width / skala, srodek: farba ? y - polowa + (moment / farba + 0.5) / skala : NaN };
 }
 

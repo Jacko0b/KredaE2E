@@ -5,23 +5,34 @@ import type { Page } from "@playwright/test";
 
 export type Prostokat = { x0: number; y0: number; x1: number; y1: number };
 
+/** Fragment okna w pikselach CSS. */
+export type Wycinek = { x: number; y: number; width: number; height: number };
+
 /** Fragment okna 1280×720 bez nagłówka, paska narzędzi z lewej i dolnych paneli. */
-export const POLE = { x: 96, y: 80, width: 1184, height: 520 };
+export const POLE: Wycinek = { x: 96, y: 80, width: 1184, height: 520 };
 
 /**
- * Piksele fragmentu ekranu wierszami od góry, po cztery liczby (RGBA) na piksel. `width` i `height` to piksele ekranu,
- * więc na gęstym ekranie jest ich więcej niż pikseli CSS.
+ * Piksele wierszami od góry, po cztery liczby (RGBA) na piksel. `width` i `height` to piksele ekranu, więc na gęstym
+ * ekranie jest ich więcej niż pikseli CSS.
  */
-export async function piksele(page: Page, clip: typeof POLE) {
-  const obraz = await page.screenshot({ clip });
-  return page.evaluate(async (dane) => {
+type Piksele = { width: number; height: number; data: Uint8ClampedArray };
+
+/**
+ * Wynik funkcji `licz` dla pikseli fragmentu okna. `licz` działa w przeglądarce, więc nie widzi zmiennych testu:
+ * przesłanie wszystkich pikseli do testu trwałoby kilka razy dłużej niż samo liczenie.
+ */
+export async function policzPiksele<Wynik>(page: Page, wycinek: Wycinek, licz: (obraz: Piksele) => Wynik) {
+  const zrzut = await page.screenshot({ clip: wycinek });
+  const obraz = await page.evaluateHandle(async (dane): Promise<Piksele> => {
     const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
     const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
     const plotno = new OffscreenCanvas(bitmapa.width, bitmapa.height).getContext("2d")!;
     plotno.drawImage(bitmapa, 0, 0);
-    const { width, height, data } = plotno.getImageData(0, 0, bitmapa.width, bitmapa.height);
-    return { width, height, data };
-  }, obraz.toString("base64"));
+    return plotno.getImageData(0, 0, bitmapa.width, bitmapa.height);
+  }, zrzut.toString("base64"));
+  const wynik = await obraz.evaluate(licz);
+  await obraz.dispose(); // inaczej strona trzymałaby w pamięci każdy odczytany obraz
+  return wynik;
 }
 
 /**
@@ -29,15 +40,19 @@ export async function piksele(page: Page, clip: typeof POLE) {
  * `x0` i `y0` to pierwszy zamalowany piksel, a `x1` i `y1` leżą tuż za ostatnim: prawy i dolny brzeg nie należy do
  * prostokąta, więc `x1 - x0` to szerokość. Blade kropki tła są pomijane. Działa na ekranie o zwykłej gęstości.
  */
-export async function farba(page: Page, clip = POLE): Promise<Prostokat | null> {
-  const { width, data } = await piksele(page, clip);
-  let wynik: Prostokat | null = null;
-  for (let i = 0; i < data.length; i += 4) {
-    if (Math.min(data[i], data[i + 1], data[i + 2]) > 204) continue;
-    const x = clip.x + ((i / 4) % width);
-    const y = clip.y + Math.floor(i / 4 / width);
-    wynik ??= { x0: x, y0: y, x1: x + 1, y1: y + 1 };
-    wynik = { x0: Math.min(wynik.x0, x), y0: wynik.y0, x1: Math.max(wynik.x1, x + 1), y1: y + 1 }; // wiersze idą z góry
-  }
-  return wynik;
+export async function farba(page: Page, wycinek = POLE): Promise<Prostokat | null> {
+  const zajete = await policzPiksele(page, wycinek, ({ width, data }) => {
+    let wynik: Prostokat | null = null;
+    for (let i = 0; i < data.length; i += 4) {
+      if (Math.min(data[i], data[i + 1], data[i + 2]) > 204) continue;
+      const x = (i / 4) % width;
+      const y = Math.floor(i / 4 / width);
+      wynik ??= { x0: x, y0: y, x1: x + 1, y1: y + 1 };
+      wynik = { x0: Math.min(wynik.x0, x), y0: wynik.y0, x1: Math.max(wynik.x1, x + 1), y1: y + 1 }; // wiersze idą z góry
+    }
+    return wynik;
+  });
+  if (!zajete) return null;
+  const { x, y } = wycinek;
+  return { x0: x + zajete.x0, y0: y + zajete.y0, x1: x + zajete.x1, y1: y + zajete.y1 };
 }

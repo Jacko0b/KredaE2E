@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { KORZEN } from "./kreda";
-import { piksele } from "./piksele";
+import { policzPiksele, type Wycinek } from "./piksele";
 import {
   dwieKlatki,
   mierzKlatki,
@@ -30,11 +30,12 @@ async function wybierzKolor(page: Page, nazwa: string) {
 }
 
 /** Różne kolory pikseli w podanym fragmencie ekranu, każdy raz, jako „r,g,b”. */
-async function odcienie(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<string[]> {
-  const { data } = await piksele(page, clip);
-  const kolory = new Set<string>();
-  for (let i = 0; i < data.length; i += 4) kolory.add(data.slice(i, i + 3).join());
-  return [...kolory];
+function odcienie(page: Page, wycinek: Wycinek): Promise<string[]> {
+  return policzPiksele(page, wycinek, ({ data }) => {
+    const kolory = new Set<string>();
+    for (let i = 0; i < data.length; i += 4) kolory.add(data.slice(i, i + 3).join());
+    return [...kolory];
+  });
 }
 
 async function oczekujKreski(page: Page, ...punkty: Punkt[]) {

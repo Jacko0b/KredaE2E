@@ -4,7 +4,7 @@
  * tylko wtedy, gdy panel jest otwarty. Bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { piksele } from "./piksele";
+import { policzPiksele } from "./piksele";
 import { dwieKlatki, otworzTablice, przekroj, wybierz } from "./tablica";
 
 const KOLORY = ["Czarny", "Czerwony", "Zielony", "Niebieski", "Pomarańczowy", "Fioletowy półprzezroczysty"];
@@ -128,8 +128,9 @@ test("kreska, której początek zamknął panel, zostaje w całości", async ({ 
 /** Kolory pikseli w poziomym przekroju przez środek elementu, od jego lewej krawędzi. */
 async function przekrojPoziomy(page: Page, element: Locator): Promise<number[][]> {
   const { x, y, width, height } = await ramka(element);
-  const wiersz = await piksele(page, { x, y: y + height / 2, width, height: 1 });
-  return Array.from({ length: wiersz.width }, (_, i) => [...wiersz.data.slice(4 * i, 4 * i + 3)]);
+  return policzPiksele(page, { x, y: y + height / 2, width, height: 1 }, ({ width, data }) =>
+    Array.from({ length: width }, (_, i) => [...data.slice(4 * i, 4 * i + 3)]),
+  );
 }
 
 test("próbki mają 44×44 px, a wybrana ma pierścień i aria-pressed", async ({ page }) => {
