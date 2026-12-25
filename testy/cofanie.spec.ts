@@ -13,7 +13,7 @@ import {
   wlasciciel,
   zaproszona,
 } from "./dwie-osoby";
-import { otworzTablice, przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
+import { otworzTablice, przeciagnij, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
 
 // Każde konto liczy celowo powolny skrót hasła.
 test.describe.configure({ timeout: 90_000 });
@@ -84,10 +84,10 @@ test("jedno Ctrl+Z przywraca wszystko, co usunął jeden ruch gumką, w tych sam
   await wybierz(ola, "Ołówek");
   await narysuj(ola, 260);
   await oczekujKoloru(kuba, CZARNY, poziomo(260));
-  await wybierzKolor(kuba, "Czerwony");
+  await wybierzWPanelu(kuba, "Ołówek", "Czerwony");
   await przeciagnij(kuba, { x: 600, y: 230 }, { x: 600, y: 390 });
   await oczekujKoloru(ola, CZERWONY, [{ x: 600, y: 290 }]);
-  await wybierzKolor(ola, "Niebieski");
+  await wybierzWPanelu(ola, "Ołówek", "Niebieski");
   await narysuj(ola, 330);
   await oczekujKoloru(kuba, NIEBIESKI, poziomo(330));
 
