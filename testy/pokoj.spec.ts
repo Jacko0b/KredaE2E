@@ -216,6 +216,31 @@ const otworzKarty = (miejsce: Miejsce, osoby: Osoba[]) => Promise.all(osoby.map(
 const TU: Kawalek = { x: 0, y: 0 };
 const DALEKO: Kawalek = { x: 50, y: -50 };
 
+// Dodaje do kawałka TU 360 długich kresek, razem około 20 MB, i zwraca ich identyfikatory. Rysuje sześć osób, żeby żadna
+// nie zbliżyła się do limitu 100 wiadomości na sekundę.
+async function wypelnijKawalek(miejsce: Miejsce, osoby: Osoba[]): Promise<string[]> {
+  const autorzy = await otworzKarty(miejsce, osoby.slice(0, 6));
+  const dodane = await Promise.all(
+    autorzy.map(async (karta) => {
+      const moje: string[] = [];
+      for (let i = 0; i < 60; i++) {
+        const element = kreska(TU, 5000);
+        await karta.zapisz([dodaj(element)]);
+        moje.push(element.id);
+      }
+      return moje;
+    }),
+  );
+  return dodane.flat();
+}
+
+// Karta, która prosi o cały kawałek TU i niczego nie odbiera.
+async function otworzNieodbierajaca(miejsce: Miejsce, osoba: Osoba) {
+  const karta = await Karta.otworz(miejsce, osoba);
+  karta.ws.pause();
+  karta.wyslij({ typ: "kawalki", kawalki: [{ ...TU, wersja: 0 }] });
+}
+
 test("patrzący na ten sam kawałek widzą kreskę w trakcie i po zakończeniu, a patrzący gdzie indziej nic", async () => {
   const { miejsce, osoby } = await tablicaZOsobami(3);
   const [ola, kuba, iza] = await otworzKarty(miejsce, osoby);
@@ -488,27 +513,13 @@ test("dwadzieścia nieodbierających kart na dużym kawałku mieści się w 60 M
   const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
   const pierwszy = await uruchom({ dane, program });
   const { miejsce, osoby } = await tablicaZOsobami(6, pierwszy.adres, dane);
-  // Razem około 20 MB. Rysuje sześć osób, żeby żadna nie zbliżyła się do limitu 100 wiadomości na sekundę.
-  const dodane: string[] = [];
-  await Promise.all(
-    (await otworzKarty(miejsce, osoby)).map(async (karta) => {
-      for (let i = 0; i < 60; i++) {
-        const element = kreska(TU, 5000);
-        await karta.zapisz([dodaj(element)]);
-        dodane.push(element.id);
-      }
-    }),
-  );
+  const dodane = await wypelnijKawalek(miejsce, osoby);
   await zakoncz(pierwszy.proces, "SIGTERM");
 
   // Nowy proces, żeby pomiar nie obejmował zapełniania kawałka.
   const drugi = await uruchom({ dane, program });
   const adres = { ...miejsce, adres: drugi.adres };
-  const nieodbierajace = await otworzKarty(adres, Array.from({ length: 20 }, () => osoby[0]));
-  for (const karta of nieodbierajace) {
-    karta.ws.pause();
-    karta.wyslij({ typ: "kawalki", kawalki: [{ ...TU, wersja: 0 }] });
-  }
+  await Promise.all(Array.from({ length: 20 }, () => otworzNieodbierajaca(adres, osoby[0])));
   const inna = await Karta.otworz(adres, osoby[1]);
   expect((await inna.wczytajCaly(TU, 20_000)).sort()).toEqual(dodane.sort());
   expect(szczytPamieciKB(drugi.proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
@@ -542,6 +553,34 @@ test("nieodbierające karty wielu osób mieszczą się w 60 MB, a na innej tabli
       rysujaca.zapisz([dodaj(element)]).then(() => ogladajaca.zmianaElementu(element.id)),
       ...autorzy.map((autor) => autor.zapisz([dodaj(kreska(TU, 5000))])),
     ]);
+  }
+  expect(szczytPamieciKB(proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
+});
+
+test("nieodbierające karty dziesięciu osób, które wciąż łączą się od nowa, nie wstrzymują kawałków innej tablicy", async () => {
+  test.setTimeout(180_000);
+  const dane = katalogTymczasowy();
+  const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
+  const pierwszy = await uruchom({ dane, program });
+  const { miejsce, osoby } = await tablicaZOsobami(10, pierwszy.adres, dane);
+  await wypelnijKawalek(miejsce, osoby);
+  const inna = await tablicaZOsobami(1, pierwszy.adres, dane);
+  const [autor] = await otworzKarty(inna.miejsce, inna.osoby);
+  const element = kreska(TU);
+  await autor.zapisz([dodaj(element)]);
+  await zakoncz(pierwszy.proces, "SIGTERM");
+
+  // Nowy proces, żeby pomiar nie obejmował zapełniania kawałka.
+  const { adres, proces } = await uruchom({ dane, program });
+  const wczytujaca = await Karta.otworz({ ...inna.miejsce, adres }, inna.osoby[0]);
+  // Każda osoba stale dokłada karty, a serwer zamyka te ponad limit. Rund jest mniej niż 100, więc wczytująca karta nie
+  // przekroczy limitu wiadomości na sekundę.
+  for (let runda = 0; runda < 90; runda++) {
+    const [elementy] = await Promise.all([
+      wczytujaca.wczytajCaly(TU, 1_000),
+      ...osoby.flatMap((osoba) => Array.from({ length: 5 }, () => otworzNieodbierajaca({ ...miejsce, adres }, osoba))),
+    ]);
+    expect(elementy, `runda ${runda}`).toEqual([element.id]);
   }
   expect(szczytPamieciKB(proces.pid!), "szczyt pamięci serwera w kB").toBeLessThanOrEqual(60 * 1024);
 });
