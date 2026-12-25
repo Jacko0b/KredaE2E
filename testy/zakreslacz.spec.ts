@@ -9,7 +9,18 @@
 import { expect, type Page, test } from "@playwright/test";
 import { type Kolor, oczekujKoloru, oczekujPolaczenia, oczekujPustki, wlasciciel, zaproszona } from "./dwie-osoby";
 import { sprzatajPoTestach } from "./serwer";
-import { dwieKlatki, otworzTablice, poziomo, prowadzPen, przekroj, type Punkt } from "./tablica";
+import {
+  dwieKlatki,
+  otworzTablice,
+  panelRysowania,
+  poziomo,
+  prowadzPen,
+  przekroj,
+  type Punkt,
+  rysowanie,
+  wPanelu,
+  wybierzWPanelu,
+} from "./tablica";
 
 sprzatajPoTestach();
 
@@ -22,20 +33,6 @@ const ROZOWY: Kolor = [255, 179, 205];
 const CZARNY: Kolor = [0, 0, 0];
 const CZARNY_POD_ZOLTYM: Kolor = [102, 85, 0];
 const AKTYWNY = "rgb(255, 204, 0)";
-
-const rysowanie = (page: Page) => page.getByRole("button", { name: "Rysowanie", exact: true });
-const panel = (page: Page) => page.getByRole("group", { name: "Narzędzia rysowania" });
-const wPanelu = (page: Page, nazwa: string) => panel(page).getByRole("button", { name: nazwa, exact: true });
-
-/** Otwiera panel, naciska w nim kolejno podane przyciski i go zamyka, żeby nie zasłaniał tablicy. */
-async function wybierz(page: Page, ...nazwy: string[]) {
-  await rysowanie(page).click();
-  // Przy innym aktywnym narzędziu i przy zamkniętym panelu to kliknięcie zawsze go otwiera.
-  for (const nazwa of nazwy) await wPanelu(page, nazwa).click();
-  await page.keyboard.press("Escape");
-  await expect(panel(page)).toBeHidden();
-  await dwieKlatki(page);
-}
 
 /** Naciska wskaźnik i prowadzi go przez punkty, ale go nie puszcza. */
 async function prowadz(page: Page, poczatek: Punkt, ...reszta: Punkt[]) {
@@ -66,7 +63,7 @@ test("zakreślacz wybiera się w górnym pasku, jest żółty, gdy aktywny, i za
   await otworzTablice(page);
 
   await rysowanie(page).click();
-  await expect(panel(page)).toBeVisible();
+  await expect(panelRysowania(page)).toBeVisible();
   await expect(wPanelu(page, "Ołówek")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("group", { name: "Kolor ołówka" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Fioletowy półprzezroczysty" })).toHaveCount(0);
@@ -83,7 +80,7 @@ test("zakreślacz wybiera się w górnym pasku, jest żółty, gdy aktywny, i za
 
 test("kreska zakreślacza, która przecina samą siebie, ma wszędzie ten sam kolor", async ({ page }) => {
   await otworzTablice(page);
-  await wybierz(page, "Zakreślacz");
+  await wybierzWPanelu(page, "Zakreślacz");
 
   // Poziomo w prawo, kawałek z powrotem po własnym śladzie, pętla w dół i pionowo w górę przez początek,
   // a na końcu drobne ruchy w miejscu.
@@ -118,9 +115,9 @@ test("kreska zakreślacza, która przecina samą siebie, ma wszędzie ten sam ko
 
 test("przez zakreślacz widać kreskę ołówka narysowaną pod nim", async ({ page }) => {
   await otworzTablice(page);
-  await wybierz(page, "Ołówek");
+  await wybierzWPanelu(page, "Ołówek");
   await narysuj(page, ...odcinek(310));
-  await wybierz(page, "Zakreślacz");
+  await wybierzWPanelu(page, "Zakreślacz");
   await narysuj(page, { x: 500, y: 220 }, { x: 500, y: 400 });
 
   const oczekujObu = async () => {
@@ -137,15 +134,15 @@ test("zakreślacz i ołówek mają osobne szerokości i kolory", async ({ page }
   await otworzTablice(page);
   const grubosc = async (y: number) => (await przekroj(page, { x: 400, y }, 25)).grubosc;
 
-  await wybierz(page, "Zakreślacz", "Wąska");
+  await wybierzWPanelu(page, "Zakreślacz", "Wąska");
   await narysuj(page, ...odcinek(220));
   await oczekujKreski(page, 220, ZOLTY, 12);
 
-  await wybierz(page, "Ołówek");
+  await wybierzWPanelu(page, "Ołówek");
   await narysuj(page, ...odcinek(310));
   await oczekujKoloru(page, CZARNY, naWysokosci(310));
   expect(await grubosc(310), "ołówek po zmianie szerokości zakreślacza").toBeLessThan(5);
-  await wybierz(page, "Czerwony");
+  await wybierzWPanelu(page, "Czerwony");
 
   await rysowanie(page).click();
   await wPanelu(page, "Zakreślacz").click();
@@ -155,11 +152,11 @@ test("zakreślacz i ołówek mają osobne szerokości i kolory", async ({ page }
   await narysuj(page, ...odcinek(400));
   await oczekujKreski(page, 400, ZOLTY, 12);
 
-  await wybierz(page, "Szeroka");
+  await wybierzWPanelu(page, "Szeroka");
   await narysuj(page, ...odcinek(490));
   await oczekujKreski(page, 490, ZOLTY, 32);
 
-  await wybierz(page, "Ołówek");
+  await wybierzWPanelu(page, "Ołówek");
   await narysuj(page, ...odcinek(550));
   await oczekujKoloru(page, [255, 0, 0], naWysokosci(550));
   expect(await grubosc(550), "ołówek po drugiej zmianie szerokości").toBeLessThan(5);
@@ -167,7 +164,7 @@ test("zakreślacz i ołówek mają osobne szerokości i kolory", async ({ page }
 
 test("pen o zmiennym nacisku rysuje zakreślaczem stałą szerokość", async ({ page }) => {
   await otworzTablice(page);
-  await wybierz(page, "Zakreślacz");
+  await wybierzWPanelu(page, "Zakreślacz");
   const podniesPen = await prowadzPen(page, poziomo(310), (czesc) => 0.05 + 0.95 * czesc);
 
   const oczekujStalej = async () => {
@@ -190,7 +187,7 @@ test("druga osoba widzi tę samą przezroczystość i szerokość na żywo, po p
   const ola = await wlasciciel(browser);
   const kuba = await zaproszona(browser, ola);
   for (const { page } of [ola, kuba]) await oczekujPolaczenia(page);
-  await wybierz(ola.page, "Zakreślacz", "Szeroka", "Różowy");
+  await wybierzWPanelu(ola.page, "Zakreślacz", "Szeroka", "Różowy");
 
   // Kreska wraca przez własny początek, więc ma przecięcie w (500, 310).
   await prowadz(ola.page, ...odcinek(310), { x: 700, y: 430 }, { x: 500, y: 430 }, { x: 500, y: 220 });
@@ -234,7 +231,7 @@ async function narysujDlugaKreske(page: Page) {
 
 test("bardzo długa kreska zakreślacza nie ma ciemniejszego miejsca", async ({ page }) => {
   await otworzTablice(page);
-  await wybierz(page, "Zakreślacz");
+  await wybierzWPanelu(page, "Zakreślacz");
   await narysujDlugaKreske(page);
 
   // Ołówek dzieli taką kreskę w okolicy x = 800. Sprawdzamy całe to miejsce.

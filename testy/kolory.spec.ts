@@ -5,11 +5,9 @@
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { policzPiksele } from "./piksele";
-import { dwieKlatki, otworzTablice, panelRysowania as panel, przekroj, rysowanie, wybierz } from "./tablica";
+import { dwieKlatki, otworzTablice, panelRysowania as panel, przekroj, rysowanie, wPanelu, wybierz } from "./tablica";
 
 const KOLORY = ["Czarny", "Czerwony", "Zielony", "Niebieski", "Pomarańczowy"];
-
-const wPanelu = (page: Page, nazwa: string) => panel(page).getByRole("button", { name: nazwa, exact: true });
 
 async function oczekujOtwartego(page: Page, kiedy: string) {
   await expect(panel(page), kiedy).toBeVisible();

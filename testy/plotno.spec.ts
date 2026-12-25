@@ -292,19 +292,36 @@ for (const narzedzie of ["Ołówek", "Zakreślacz"] as const) {
   });
 }
 
-test("kreska zakreślacza penem ma na całej długości jeden odcień", async ({ page }) => {
+/** Zapisuje na otwartej tablicy gotową kreskę, tak jak robi to przeglądarka, i czeka na potwierdzenie serwera. */
+async function zapiszKreske(page: Page, kreska: object) {
+  await page.evaluate(async (kreska) => {
+    const tablica = location.pathname.split("/").pop();
+    const ws = new WebSocket(`/api/tablice/${tablica}/ws`);
+    const element = { id: crypto.randomUUID(), rodzaj: "kreska", ...kreska };
+    await new Promise<void>((gotowe, blad) => {
+      ws.onopen = () =>
+        ws.send(JSON.stringify({ typ: "zmiana", id: crypto.randomUUID(), zmiany: [{ operacja: "dodaj", element }] }));
+      ws.onmessage = ({ data }) => {
+        const { typ, powod } = JSON.parse(data);
+        if (typ === "potwierdzenie") gotowe();
+        if (typ === "blad") blad(new Error(powod));
+      };
+      ws.onclose = () => blad(new Error("serwer zamknął połączenie przed potwierdzeniem"));
+    });
+    ws.close();
+  }, kreska);
+}
+
+// Takiej kreski nie rysuje już żadne narzędzie, ale zostały na tablicach z czasu, gdy ołówek miał półprzezroczysty kolor.
+test("zapisana półprzezroczysta kreska z naciskiem ma na całej długości jeden odcień", async ({ page }) => {
   await otworzTablice(page);
-  await wybierz(page, "Zakreślacz");
 
   // Punkty leżą gęsto, więc części linii mocno na siebie zachodzą, a jest ich tyle, że linia powstaje w porcjach.
-  const punkty = poziomo(310, 300, 800, 1);
-  const podniesPen = await prowadzPen(page, punkty, (czesc) => (Math.round(czesc * (punkty.length - 1)) % 2 ? 1 : 0.8));
-  await dwieKlatki(page);
-  expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "w trakcie").toEqual(["255,238,153"]);
+  const przesuniecia = [[0, 0, 800], ...Array.from({ length: 500 }, (_, i) => [10, 0, i % 2 ? 800 : 1000])];
+  await zapiszKreske(page, { x: 3000, y: 3100, przesuniecia, kolor: "#800080", grubosc: 60, krycie: 20 });
+  await page.reload();
 
-  await podniesPen();
-  await dwieKlatki(page);
-  expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "po puszczeniu").toEqual(["255,238,153"]);
+  await expect.poll(() => odcienie(page, { x: 310, y: 310, width: 480, height: 1 })).toEqual(["230,204,230"]);
 });
 
 test("kolor można wybrać samą klawiaturą", async ({ page }) => {
