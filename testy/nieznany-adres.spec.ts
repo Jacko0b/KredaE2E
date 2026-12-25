@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
-import { zalogujPrzegladarke } from "./kreda";
+import { zalogujPrzegladarke } from "./konta";
 
 const NIEZNANE = ["/cokolwiek", "/tablica", "/tablica/", `/tablica/${randomUUID()}/dalej`, "/zaproszenie/x"];
 

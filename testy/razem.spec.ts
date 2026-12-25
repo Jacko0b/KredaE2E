@@ -13,10 +13,9 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import WebSocket from "ws";
-import {
-  CIASTECZKO, HASLO, katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zalogujPrzegladarke,
-} from "./kreda";
+import { CIASTECZKO, HASLO, nowaTablica, zalogujPrzegladarke } from "./konta";
 import { policzPiksele } from "./piksele";
+import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz } from "./serwer";
 import { przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
 
 sprzatajPoTestach();
@@ -115,10 +114,7 @@ async function nowaOsoba(browser: Browser, { adres = SERWER, dane }: Miejsce = {
 async function wlasciciel(browser: Browser, miejsce: Miejsce = {}, przygotuj?: (page: Page) => Promise<unknown>) {
   const osoba = await nowaOsoba(browser, miejsce);
   await przygotuj?.(osoba.page);
-  await osoba.page.goto("/");
-  await osoba.page.getByRole("button", { name: "Nowa tablica" }).click();
-  await osoba.page.waitForURL(/\/tablica\/[0-9a-f-]{36}$/);
-  const id = osoba.page.url().split("/").pop()!;
+  const id = (await nowaTablica(osoba.page)).split("/").pop()!;
   const { klucz } = await zapytaj(osoba.page, "POST", `/api/tablice/${id}/zaproszenia`, { osoby: 10 });
   return { ...osoba, id, klucz: klucz as string };
 }

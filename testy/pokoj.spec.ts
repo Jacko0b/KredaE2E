@@ -27,9 +27,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import WebSocket from "ws";
-import {
-  katalogTymczasowy, KORZEN, nowaOsoba, SERWER, sprzatajPoTestach, uruchom, utworzTablice, zakoncz, zakonczony,
-} from "./kreda";
+import { nowaOsoba, utworzTablice } from "./konta";
+import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zakonczony } from "./serwer";
 
 sprzatajPoTestach();
 

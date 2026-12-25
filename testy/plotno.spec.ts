@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
-import { KORZEN } from "./kreda";
+import { KORZEN } from "./serwer";
 import { policzPiksele, type Wycinek } from "./piksele";
 import {
   dwieKlatki,

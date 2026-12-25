@@ -7,10 +7,10 @@ import { type IncomingHttpHeaders, request as zapytanie } from "node:http";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { expect, type Page, test } from "@playwright/test";
+import { nowaOsoba, status, utworzTablice, UUID, zalogujPrzegladarke } from "./konta";
 import {
-  czekajNa, folderStrony, nowaOsoba, sprzatajPoTestach, katalogTymczasowy, KORZEN, SERWER, status, uruchom, utworzTablice, UUID,
-  wolnyPort, wystartuj, zalogujPrzegladarke,
-} from "./kreda";
+  czekajNa, folderStrony, katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, wolnyPort, wystartuj,
+} from "./serwer";
 
 sprzatajPoTestach();
 

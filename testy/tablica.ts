@@ -1,15 +1,13 @@
 /** Wspólne dla testów płótna: otwarcie tablicy, wybór narzędzia, przeciąganie, dotyk, gęsty ekran i pomiar płynności. */
 import { type CDPSession, expect, type Page } from "@playwright/test";
-import { zalogujPrzegladarke } from "./kreda";
+import { nowaTablica, zalogujPrzegladarke } from "./konta";
 import { policzPiksele } from "./piksele";
 
 export type Punkt = { x: number; y: number };
 
 export async function otworzTablice(page: Page) {
   await zalogujPrzegladarke(page);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Nowa tablica" }).click();
-  await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
+  await nowaTablica(page);
 }
 
 // Wybór Ołówka otwiera panel kolorów, więc Escape go zamyka, żeby nie zasłaniał zrzutów i pomiarów.
@@ -78,7 +76,7 @@ export function dotyk(
  *   a czekania na procesor nie liczy. Malowanie liczymy osobno: bez karty graficznej przeglądarka rasteryzuje płótna
  *   na wątku strony i na ekranie 1920×1080 potrafi to trwać ponad klatkę nawet przy pustej tablicy.
  */
-export interface Pomiar {
+interface Pomiar {
   /** Czasy między kolejnymi klatkami. Wszystkie czasy są w milisekundach. */
   odstepy: number[];
   /** Czas procesora na kod strony w każdej klatce: obsługa zdarzeń, skrypty, układ, sprzątanie pamięci. */
