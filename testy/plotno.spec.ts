@@ -16,16 +16,11 @@ import {
   przeciagnij,
   type Punkt,
   wybierz,
+  wybierzKolor,
 } from "./tablica";
 
 // Nagrywanie śladu zrzuca ekran w każdej klatce i samo gubi klatki, więc pomiar płynności mierzyłby ślad.
 test.use({ trace: "off" });
-
-async function wybierzKolor(page: Page, nazwa: string) {
-  await page.getByRole("button", { name: "Ołówek" }).hover();
-  await page.getByRole("button", { name: nazwa }).click();
-  await wybierz(page, "Ołówek");
-}
 
 /**
  * Przekrój pionowy przez ekran w punkcie (x, y): ile pikseli CSS jest zamalowanych (grubość poziomej kreski)

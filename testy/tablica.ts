@@ -19,6 +19,12 @@ export async function wybierz(page: Page, nazwa: "Ołówek" | "Gumka" | "Łapka"
   await dwieKlatki(page);
 }
 
+export async function wybierzKolor(page: Page, nazwa: string) {
+  await page.getByRole("button", { name: "Ołówek" }).hover();
+  await page.getByRole("button", { name: nazwa }).click();
+  await wybierz(page, "Ołówek");
+}
+
 export async function dwieKlatki(page: Page) {
   await page.evaluate(() => new Promise((dalej) => requestAnimationFrame(() => requestAnimationFrame(dalej))));
 }
