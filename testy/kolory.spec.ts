@@ -4,6 +4,7 @@
  * tylko wtedy, gdy panel jest otwarty. Bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { piksele } from "./piksele";
 import { dwieKlatki, otworzTablice, przekroj, wybierz } from "./tablica";
 
 const KOLORY = ["Czarny", "Czerwony", "Zielony", "Niebieski", "Pomarańczowy", "Fioletowy półprzezroczysty"];
@@ -127,15 +128,8 @@ test("kreska, której początek zamknął panel, zostaje w całości", async ({ 
 /** Kolory pikseli w poziomym przekroju przez środek elementu, od jego lewej krawędzi. */
 async function przekrojPoziomy(page: Page, element: Locator): Promise<number[][]> {
   const { x, y, width, height } = await ramka(element);
-  const obraz = await page.screenshot({ clip: { x, y: y + height / 2, width, height: 1 } });
-  return page.evaluate(async (dane) => {
-    const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
-    const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
-    const plotno = new OffscreenCanvas(bitmapa.width, 1).getContext("2d")!;
-    plotno.drawImage(bitmapa, 0, 0);
-    const piksele = plotno.getImageData(0, 0, bitmapa.width, 1).data;
-    return Array.from({ length: bitmapa.width }, (_, i) => [...piksele.slice(4 * i, 4 * i + 3)]);
-  }, obraz.toString("base64"));
+  const wiersz = await piksele(page, { x, y: y + height / 2, width, height: 1 });
+  return Array.from({ length: wiersz.width }, (_, i) => [...wiersz.data.slice(4 * i, 4 * i + 3)]);
 }
 
 test("próbki mają 44×44 px, a wybrana ma pierścień i aria-pressed", async ({ page }) => {
