@@ -4,44 +4,17 @@
  * „Oddal” i „Przybliż” oraz procentem zapisanym jako „100%”, bez nowych data-testid.
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
-import { dwieKlatki, otworzTablice, przeciagnij, type Punkt, wybierz, zrzutBezObecnosci } from "./tablica";
-
-type Prostokat = { x0: number; y0: number; x1: number; y1: number };
+import { farba, POLE, policzPiksele, type Prostokat } from "./piksele";
+import { dotyk, dwieKlatki, otworzTablice, przeciagnij, type Punkt, wybierz } from "./tablica";
 
 // Okno 1280×720. Płótno zajmuje je całe, więc jego środek to środek okna.
 const SRODEK = { x: 640, y: 360 };
-// Fragment okna bez nagłówka, paska narzędzi z lewej i dolnych paneli.
-const POLE = { x: 96, y: 80, width: 1184, height: 520 };
 
 const panel = (page: Page) => page.getByRole("group", { name: "Przybliżenie" });
 const napis = (page: Page) => panel(page).getByText(/^\d+%$/);
 const pomniejsz = (page: Page) => panel(page).getByRole("button", { name: "Oddal" });
 const powieksz = (page: Page) => panel(page).getByRole("button", { name: "Przybliż" });
 const procent = async (page: Page) => parseInt(await napis(page).innerText(), 10);
-
-/** Prostokąt wokół wszystkiego, co narysowane we fragmencie okna. Blade kropki tła są pomijane. */
-async function farba(page: Page, clip = POLE): Promise<Prostokat | null> {
-  const obraz = await zrzutBezObecnosci(page, clip);
-  return page.evaluate(
-    async ({ dane, pole }) => {
-      const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
-      const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
-      const plotno = new OffscreenCanvas(bitmapa.width, bitmapa.height).getContext("2d")!;
-      plotno.drawImage(bitmapa, 0, 0);
-      const piksele = plotno.getImageData(0, 0, bitmapa.width, bitmapa.height).data;
-      let wynik: { x0: number; y0: number; x1: number; y1: number } | null = null;
-      for (let i = 0; i < piksele.length; i += 4) {
-        if (Math.min(piksele[i], piksele[i + 1], piksele[i + 2]) > 204) continue;
-        const x = pole.x + ((i / 4) % bitmapa.width);
-        const y = pole.y + Math.floor(i / 4 / bitmapa.width);
-        wynik ??= { x0: x, y0: y, x1: x + 1, y1: y + 1 };
-        wynik = { x0: Math.min(wynik.x0, x), y0: wynik.y0, x1: Math.max(wynik.x1, x + 1), y1: y + 1 }; // wiersze idą z góry
-      }
-      return wynik;
-    },
-    { dane: obraz.toString("base64"), pole: clip },
-  );
-}
 
 /** Gdzie ma być prostokąt po przybliżeniu `skala` razy, gdy punkt tablicy spod `z` ląduje pod `na`. */
 function poPrzyblizeniu({ x0, y0, x1, y1 }: Prostokat, skala: number, z: Punkt, na: Punkt = z): Prostokat {
@@ -138,13 +111,9 @@ for (const granica of [400, 50] as const) {
   });
 }
 
-// Dwa palce leżą w poziomie, po obu stronach środka. CDP w „touchStart” i „touchMove” przyjmuje wszystkie palce.
+// Dwa palce leżą w poziomie, po obu stronach środka.
 function palce(sesja: CDPSession, type: "touchStart" | "touchMove", { x, y }: Punkt, rozstaw: number) {
-  const touchPoints = [
-    { id: 1, x: x - rozstaw / 2, y },
-    { id: 2, x: x + rozstaw / 2, y },
-  ];
-  return sesja.send("Input.dispatchTouchEvent", { type, touchPoints });
+  return dotyk(sesja, type, { id: 1, x: x - rozstaw / 2, y }, { id: 2, x: x + rozstaw / 2, y });
 }
 
 test("dwa palce przybliżają wokół środka gestu, który może się przy tym ruszać, także na granicy", async ({ browser }) => {
@@ -173,7 +142,7 @@ test("dwa palce przybliżają wokół środka gestu, który może się przy tym 
   await expect(napis(page)).toHaveText("200%");
   await oczekujFarby(page, poPrzyblizeniu(znak, 2, start, przesuniety), "po zawróceniu");
 
-  await sesja.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await dotyk(sesja, "touchEnd");
   await kontekst.close();
 });
 
@@ -247,21 +216,16 @@ test("przy 400% kreska ma ostre krawędzie, a nowa powstaje dokładnie pod kurso
   await expect(napis(page)).toHaveText("400%");
 
   /** Ile pikseli w pionowym przekroju kreski jest pełnych, a ile to półcienie na krawędziach. */
-  async function przekroj() {
-    const obraz = await page.screenshot({ clip: { x: SRODEK.x + 20, y: SRODEK.y - 20, width: 1, height: 40 } });
-    return page.evaluate(async (dane) => {
-      const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
-      const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
-      const plotno = new OffscreenCanvas(1, bitmapa.height).getContext("2d")!;
-      plotno.drawImage(bitmapa, 0, 0);
-      const piksele = plotno.getImageData(0, 0, 1, bitmapa.height).data;
-      const krycia = Array.from({ length: bitmapa.height }, (_, i) => 1 - piksele[4 * i] / 255);
+  function ostroscKrawedzi() {
+    const wycinek = { x: SRODEK.x + 20, y: SRODEK.y - 20, width: 1, height: 40 };
+    return policzPiksele(page, wycinek, ({ height, data }) => {
+      const krycia = Array.from({ length: height }, (_, i) => 1 - data[4 * i] / 255);
       return { pelne: krycia.filter((k) => k > 0.9).length, polcienie: krycia.filter((k) => k > 0.2 && k <= 0.9).length };
-    }, obraz.toString("base64"));
+    });
   }
   // Kreska 3 px przy 100% ma przy 400% 12 px. Rozciągnięty obraz miałby po kilka pikseli półcienia z każdej strony.
-  await expect.poll(async () => (await przekroj()).pelne, "pełne piksele kreski").toBeGreaterThanOrEqual(10);
-  const { pelne, polcienie } = await przekroj();
+  await expect.poll(async () => (await ostroscKrawedzi()).pelne, "pełne piksele kreski").toBeGreaterThanOrEqual(10);
+  const { pelne, polcienie } = await ostroscKrawedzi();
   expect(pelne).toBeLessThanOrEqual(13);
   expect(polcienie, "rozmyte piksele na obu krawędziach razem").toBeLessThanOrEqual(2);
 

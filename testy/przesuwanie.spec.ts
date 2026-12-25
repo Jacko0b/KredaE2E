@@ -4,7 +4,9 @@
  * i kursorów CSS „grab” oraz „grabbing”, bez nowych data-testid.
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
+import { farba, type Prostokat } from "./piksele";
 import {
+  dotyk,
   dwieKlatki,
   mierzKlatki,
   narysujFale,
@@ -13,41 +15,12 @@ import {
   przeciagnij,
   type Punkt,
   wybierz,
-  zrzutBezObecnosci,
 } from "./tablica";
 
-type Prostokat = { x0: number; y0: number; x1: number; y1: number };
 type Przycisk = "left" | "middle";
 
 // Nagrywanie śladu zrzuca ekran w każdej klatce i samo gubi klatki, więc pomiar płynności mierzyłby ślad.
 test.use({ trace: "off" });
-
-// Fragment okna 1280×720 bez nagłówka i paska narzędzi.
-const POLE = { x: 96, y: 80, width: 1184, height: 520 };
-
-/** Prostokąt wokół wszystkiego, co narysowane w POLU, we współrzędnych okna. Blade kropki tła są pomijane. */
-async function farba(page: Page): Promise<Prostokat | null> {
-  const obraz = await zrzutBezObecnosci(page, POLE);
-  return page.evaluate(
-    async ({ dane, pole }) => {
-      const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
-      const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
-      const plotno = new OffscreenCanvas(bitmapa.width, bitmapa.height).getContext("2d")!;
-      plotno.drawImage(bitmapa, 0, 0);
-      const piksele = plotno.getImageData(0, 0, bitmapa.width, bitmapa.height).data;
-      let wynik: { x0: number; y0: number; x1: number; y1: number } | null = null;
-      for (let i = 0; i < piksele.length; i += 4) {
-        if (Math.min(piksele[i], piksele[i + 1], piksele[i + 2]) > 204) continue;
-        const x = pole.x + ((i / 4) % bitmapa.width);
-        const y = pole.y + Math.floor(i / 4 / bitmapa.width);
-        wynik ??= { x0: x, y0: y, x1: x, y1: y };
-        wynik = { x0: Math.min(wynik.x0, x), y0: wynik.y0, x1: Math.max(wynik.x1, x), y1: y }; // wiersze idą z góry
-      }
-      return wynik;
-    },
-    { dane: obraz.toString("base64"), pole: POLE },
-  );
-}
 
 /** Czeka, aż narysowane będzie dokładnie `znak` przesunięty o (dx, dy), z dokładnością do piksela. */
 async function oczekujZnaku(page: Page, znak: Prostokat, dx = 0, dy = 0, opis = "") {
@@ -102,13 +75,8 @@ async function przesunMysza(page: Page, sposob: Sposob, od: Punkt, doPunktu: Pun
   await pusc(page, sposob);
 }
 
-// Palce leżą po obu stronach środka. CDP przyjmuje w „touchStart” i „touchMove” wszystkie palce na ekranie,
-// a w „touchEnd” te, które się podnoszą (pusta lista znaczy: wszystkie).
+// Palce leżą po obu stronach środka.
 const palec = (id: number, { x, y }: Punkt) => ({ id, x: x + (id === 1 ? -40 : 40), y });
-
-function dotyk(sesja: CDPSession, type: "touchStart" | "touchMove" | "touchEnd", ...touchPoints: ReturnType<typeof palec>[]) {
-  return sesja.send("Input.dispatchTouchEvent", { type, touchPoints });
-}
 
 async function przesunPalcami(sesja: CDPSession, od: Punkt, doPunktu: Punkt) {
   await dotyk(sesja, "touchStart", palec(1, od));
@@ -146,8 +114,8 @@ async function sprawdzDalekiePrzesuwanie(
     // Kreska powstaje dokładnie pod kursorem, także na przesuniętej tablicy.
     expect(Math.abs(znak.x0 - 600)).toBeLessThan(5);
     expect(Math.abs(znak.y0 - 300)).toBeLessThan(5);
-    expect(Math.abs(znak.x1 - 660)).toBeLessThan(5);
-    expect(Math.abs(znak.y1 - 340)).toBeLessThan(5);
+    expect(Math.abs(znak.x1 - 661)).toBeLessThan(5);
+    expect(Math.abs(znak.y1 - 341)).toBeLessThan(5);
     return znak;
   }
   async function daleko() {
@@ -256,7 +224,7 @@ for (const narzedzie of ["Ołówek", "Gumka"] as const) {
         await oczekujPustegoPola(page);
       } else {
         await przeciagnij(page, { x: 800, y: 250 }, { x: 900, y: 250 });
-        await expect.poll(async () => (await farba(page))?.x1 ?? 0, "nowa kreska").toBeGreaterThan(895);
+        await expect.poll(async () => (await farba(page))?.x1 ?? 0, "nowa kreska").toBeGreaterThan(896);
       }
     });
   }

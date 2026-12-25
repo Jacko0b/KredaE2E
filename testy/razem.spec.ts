@@ -16,6 +16,7 @@ import WebSocket from "ws";
 import {
   CIASTECZKO, katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zalogujPrzegladarke,
 } from "./kreda";
+import { policzPiksele, type Wycinek } from "./piksele";
 import { przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
 
 sprzatajPoTestach();
@@ -36,16 +37,7 @@ const FIOLETOWY: Kolor = [230, 204, 230];
 const naKresce = (y: number): Punkt[] => [300, 500, 700].map((x) => ({ x, y }));
 const narysuj = (page: Page, y: number) => przeciagnij(page, { x: 250, y }, { x: 750, y });
 
-async function piksele(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<number[]> {
-  const obraz = await page.screenshot({ clip });
-  return page.evaluate(async (dane) => {
-    const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
-    const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
-    const plotno = new OffscreenCanvas(bitmapa.width, bitmapa.height).getContext("2d")!;
-    plotno.drawImage(bitmapa, 0, 0);
-    return [...plotno.getImageData(0, 0, bitmapa.width, bitmapa.height).data];
-  }, obraz.toString("base64"));
-}
+const piksele = (page: Page, wycinek: Wycinek) => policzPiksele(page, wycinek, ({ data }) => [...data]);
 
 const pikselW = async (page: Page, { x, y }: Punkt) => (await piksele(page, { x, y, width: 1, height: 1 })).slice(0, 3);
 
