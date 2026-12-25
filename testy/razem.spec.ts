@@ -13,7 +13,18 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import WebSocket from "ws";
-import { CIASTECZKO, HASLO, nowaTablica, zalogujPrzegladarke } from "./konta";
+import {
+  type Kolor,
+  obecnosc,
+  oczekujKoloru,
+  oczekujPolaczenia,
+  oczekujPustki,
+  stan,
+  wlasciciel,
+  zapytaj,
+  zaproszona,
+} from "./dwie-osoby";
+import { CIASTECZKO, HASLO } from "./konta";
 import { policzPiksele } from "./piksele";
 import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz } from "./serwer";
 import { przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
@@ -26,7 +37,6 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
 
 const STRONA = join(KORZEN, "KredaE2E/.wyniki/kreda/strona");
 
-type Kolor = [number, number, number];
 const CZERWONY: Kolor = [255, 0, 0];
 const NIEBIESKI: Kolor = [0, 0, 255];
 // Fioletowy o kryciu 20% na białym. Kreska narysowana dwa razy byłaby wyraźnie ciemniejsza.
@@ -35,28 +45,6 @@ const FIOLETOWY: Kolor = [230, 204, 230];
 /** Trzy punkty poziomej kreski na wysokości y. */
 const naKresce = (y: number): Punkt[] => [300, 500, 700].map((x) => ({ x, y }));
 const narysuj = (page: Page, y: number) => przeciagnij(page, { x: 250, y }, { x: 750, y });
-
-const pikselW = (page: Page, { x, y }: Punkt) =>
-  policzPiksele(page, { x, y, width: 1, height: 1 }, ({ data }) => [...data.slice(0, 3)]);
-
-async function oczekujKoloru(page: Page, kolor: Kolor, punkty: Punkt[]) {
-  for (const punkt of punkty) {
-    await expect
-      .poll(async () => Math.max(...(await pikselW(page, punkt)).map((c, i) => Math.abs(c - kolor[i]))), {
-        message: `kolor ${kolor} w ${punkt.x},${punkt.y}`,
-      })
-      .toBeLessThan(12);
-  }
-}
-
-// Blade kropki tła nie są kreską.
-async function oczekujPustki(page: Page, punkty: Punkt[]) {
-  for (const punkt of punkty) {
-    await expect
-      .poll(async () => Math.min(...(await pikselW(page, punkt))), { message: `pusto w ${punkt.x},${punkt.y}` })
-      .toBeGreaterThan(200);
-  }
-}
 
 /**
  * Piksele środka tablicy, na którym rysują testy, bez paneli. Z przeglądarki idą jako tekst, znak na liczbę, bo tablica
@@ -77,59 +65,6 @@ async function oczekujTegoSamego(page: Page, wzor: Buffer) {
       return wzor.filter((wartosc, i) => Math.abs(wartosc - teraz[i]) > 64).length;
     }, { message: "różniące się piksele" })
     .toBeLessThan(10);
-}
-
-const obecnosc = (page: Page) => page.getByRole("region", { name: "Obecność" });
-const stan = (page: Page) => obecnosc(page).getByRole("status");
-
-async function oczekujPolaczenia(page: Page) {
-  await expect(stan(page)).toContainText("Połączono");
-}
-
-function zapytaj(page: Page, metoda: string, adres: string, tresc?: object) {
-  return page.evaluate(
-    async ({ metoda, adres, tresc }) => {
-      const odp = await fetch(adres, {
-        method: metoda,
-        headers: tresc ? { "Content-Type": "application/json" } : {},
-        body: tresc ? JSON.stringify(tresc) : null,
-      });
-      if (!odp.ok) throw new Error(`${metoda} ${adres}: ${odp.status}`);
-      return odp.status === 204 ? null : odp.json();
-    },
-    { metoda, adres, tresc },
-  );
-}
-
-type Miejsce = { adres?: string; dane?: string };
-
-/** Nowa przeglądarka z zalogowaną osobą. `przygotuj` może ją podsłuchać, zanim otworzy tablicę. */
-async function nowaOsoba(browser: Browser, { adres = SERWER, dane }: Miejsce = {}) {
-  const page = await (await browser.newContext({ baseURL: adres })).newPage();
-  const nick = await zalogujPrzegladarke(page, adres, dane);
-  return { page, nick };
-}
-
-/** Właściciel stoi na nowej tablicy i ma zaproszenie dla pozostałych. */
-async function wlasciciel(browser: Browser, miejsce: Miejsce = {}, przygotuj?: (page: Page) => Promise<unknown>) {
-  const osoba = await nowaOsoba(browser, miejsce);
-  await przygotuj?.(osoba.page);
-  const id = (await nowaTablica(osoba.page)).split("/").pop()!;
-  const { klucz } = await zapytaj(osoba.page, "POST", `/api/tablice/${id}/zaproszenia`, { osoby: 10 });
-  return { ...osoba, id, klucz: klucz as string };
-}
-
-async function zaproszona(
-  browser: Browser,
-  { id, klucz }: { id: string; klucz: string },
-  miejsce: Miejsce = {},
-  przygotuj?: (page: Page) => Promise<unknown>,
-) {
-  const osoba = await nowaOsoba(browser, miejsce);
-  await przygotuj?.(osoba.page);
-  await zapytaj(osoba.page, "POST", "/api/dolaczenie", { klucz });
-  await osoba.page.goto(`/tablica/${id}`);
-  return osoba;
 }
 
 /** Identyfikatory kresek, które serwer ma w okolicy rysunku, odczytane tak, jak czyta je nowa karta. */
