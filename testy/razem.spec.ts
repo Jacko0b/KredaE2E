@@ -281,10 +281,11 @@ test("po odświeżeniu, po restarcie serwera i u osoby, która wchodzi później
 
   await wybierzKolor(ola.page, "Czerwony");
   await narysuj(ola.page, 260);
+  // Nie na wysokości kropek tła (co 30 px), bo prześwitują przez półprzezroczystą kreskę.
   await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
-  await narysuj(ola.page, 420);
+  await narysuj(ola.page, 410);
   await oczekujKoloru(kuba.page, CZERWONY, naKresce(260));
-  await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(420));
+  await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(410));
   const wzor = await rysunek(ola.page);
 
   await ola.page.reload();
