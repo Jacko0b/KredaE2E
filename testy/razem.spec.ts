@@ -1,6 +1,6 @@
 /**
  * KRE-015: wspólne rysowanie w dwóch przeglądarkach, sprawdzane po pikselach: na żywo, po powrocie, bez połączenia
- * i po usunięciu z tablicy. Obie przeglądarki mają to samo okno i widok, więc ten sam punkt ekranu to ten sam punkt tablicy.
+ * i po usunięciu z tablicy, a także to, że niezapisane zmiany wysyła tylko osoba, która je narysowała. Obie przeglądarki mają to samo okno i widok, więc ten sam punkt ekranu to ten sam punkt tablicy.
  *
  * Z projektu ekranu test zakłada: obszar o nazwie „Obecność” z rolą status („Połączono”, „Łączę ponownie…”) i listą
  * osób (ja pierwsza, jako „nick (Ty)”) oraz ekran „Nie masz już dostępu do tej tablicy” z przyciskiem lub linkiem
@@ -14,7 +14,7 @@ import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import WebSocket from "ws";
 import {
-  CIASTECZKO, katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zalogujPrzegladarke,
+  CIASTECZKO, HASLO, katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zalogujPrzegladarke,
 } from "./kreda";
 import { policzPiksele } from "./piksele";
 import { przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
@@ -160,12 +160,15 @@ async function kreskiNaSerwerze(page: Page, id: string): Promise<string[]> {
 }
 
 /**
- * Pośrednik WebSocketu tej strony. `zerwij` odcina sieć aż do `przywroc`, a `zgubPotwierdzenie` zrywa połączenie
- * w chwili, gdy serwer potwierdza zmianę, więc przeglądarka nie dowiaduje się, że została zapisana.
+ * Pośrednik WebSocketu tej strony. `zerwij` odcina sieć aż do `przywroc`, a `zerwijRozmowe` tylko WebSocket, więc zwykłe
+ * żądania działają. Nowe połączenia czekają wtedy bez odpowiedzi. `zgubPotwierdzenie` zrywa połączenie w chwili, gdy serwer
+ * potwierdza zmianę, więc przeglądarka nie dowiaduje się, że została zapisana.
  */
 async function posrednik(page: Page) {
   const otwarte = new Set<{ strona: WebSocketRoute; serwer: WebSocketRoute }>();
+  const czekajace = new Set<WebSocketRoute>();
   const wyslaneListy: string[] = [];
+  let zamknietePrzezStrone = 0;
   let odciete = false;
   let gubic = false;
 
@@ -178,9 +181,15 @@ async function posrednik(page: Page) {
   };
 
   await page.routeWebSocket(/\/api\/tablice\/[^/]+\/ws$/, (strona) => {
-    if (odciete) return void strona.close({ code: 1001 });
+    if (odciete) return void czekajace.add(strona);
     const serwer = strona.connectToServer();
-    otwarte.add({ strona, serwer });
+    const polaczenie = { strona, serwer };
+    otwarte.add(polaczenie);
+    strona.onClose(() => {
+      if (!otwarte.delete(polaczenie)) return; // zerwał je pośrednik
+      zamknietePrzezStrone++;
+      void serwer.close();
+    });
     strona.onMessage((dane) => {
       const wiadomosc = JSON.parse(dane.toString());
       if (wiadomosc.typ === "zmiana") wyslaneListy.push(wiadomosc.id);
@@ -196,16 +205,24 @@ async function posrednik(page: Page) {
     });
   });
 
+  const zerwijRozmowe = () => {
+    odciete = true;
+    rozlacz();
+  };
+
   return {
     wyslaneListy,
+    zamknietePrzezStrone: () => zamknietePrzezStrone,
+    zerwijRozmowe,
     async zerwij() {
-      odciete = true;
       await page.context().setOffline(true);
-      rozlacz();
+      zerwijRozmowe();
     },
     async przywroc() {
       odciete = false;
       await page.context().setOffline(false);
+      for (const strona of czekajace) void strona.close({ code: 1001 });
+      czekajace.clear();
     },
     zgubPotwierdzenie() {
       gubic = true;
@@ -340,6 +357,62 @@ test("zmiana bez potwierdzenia idzie ponownie z tym samym identyfikatorem i zapi
   await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
   await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(260));
   expect(await kreskiNaSerwerze(ola.page, ola.id)).toHaveLength(1);
+});
+
+/** Ola zostawia na swojej tablicy kreskę, której serwer nie zna, a w jej przeglądarce loguje się potem Kuba. */
+async function niezapisanaKreskaOli(browser: Browser) {
+  let siec!: Awaited<ReturnType<typeof posrednik>>;
+  const ola = await wlasciciel(browser, {}, async (page) => (siec = await posrednik(page)));
+  const kuba = await zaproszona(browser, ola);
+  await oczekujPolaczenia(ola.page);
+  await wybierzKolor(ola.page, "Czerwony");
+  siec.zerwijRozmowe();
+  await expect(stan(ola.page)).toContainText("Łączę ponownie…");
+  await narysuj(ola.page, 260);
+  await oczekujKoloru(ola.page, CZERWONY, naKresce(260));
+  return { ola, kuba, siec };
+}
+
+/** Na liście tablic wylogowuje obecną osobę i loguje inną. */
+async function zmienKonto(page: Page, nick: string) {
+  await page.getByRole("button", { name: "Wyloguj" }).click();
+  await page.getByLabel("Nick").fill(nick);
+  await page.getByLabel("Hasło").fill(HASLO);
+  await page.getByRole("button", { name: "Zaloguj" }).click();
+  await expect(page.getByRole("button", { name: "Wyloguj" })).toBeVisible();
+}
+
+test("po zmianie konta w tej samej karcie niezapisana kreska poprzedniej osoby nie trafia na serwer", async ({ browser }) => {
+  const { ola, kuba, siec } = await niezapisanaKreskaOli(browser);
+  await ola.page.getByRole("link", { name: "Moje tablice" }).click();
+  await zmienKonto(ola.page, kuba.nick);
+
+  await siec.przywroc();
+
+  await expect.poll(siec.zamknietePrzezStrone, { message: "koniec rozmowy w tle", timeout: 30_000 }).toBe(1);
+  expect(siec.wyslaneListy).toEqual([]);
+  expect(await kreskiNaSerwerze(kuba.page, ola.id)).toEqual([]);
+});
+
+test("po zmianie konta w drugiej karcie otwarta tablica mówi o tym i nie wysyła zmian poprzedniej osoby", async ({
+  browser,
+}) => {
+  const { ola, kuba, siec } = await niezapisanaKreskaOli(browser);
+  const drugaKarta = await ola.page.context().newPage();
+  await drugaKarta.goto("/");
+  await zmienKonto(drugaKarta, kuba.nick);
+
+  await siec.przywroc();
+
+  await expect(ola.page.getByRole("heading", { name: "W tej przeglądarce zalogowano inne konto" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(ola.page.getByRole("alert")).toContainText("Ostatnie zmiany nie zostały zapisane.");
+  await expect(ola.page.locator("canvas")).toHaveCount(0);
+  expect(siec.wyslaneListy).toEqual([]);
+  expect(await kreskiNaSerwerze(kuba.page, ola.id)).toEqual([]);
+  await ola.page.getByRole("link", { name: "Moje tablice" }).click();
+  await expect(ola.page.getByRole("button", { name: "Wyloguj" })).toBeVisible();
 });
 
 test("osoba usunięta z tablicy widzi komunikat i nie dostaje nowych zmian", async ({ browser }) => {
