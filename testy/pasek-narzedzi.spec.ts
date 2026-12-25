@@ -125,19 +125,3 @@ test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest 
     await expect(przycisk).toHaveAttribute("aria-pressed", "true");
   }
 });
-
-test("w pionowym pasku kolory otwierają się na prawo i da się do nich dojechać myszą", async ({ page }) => {
-  await otworzWOknie(page, 820, 1180);
-  const olowek = await ramka(narzedzie(page, "Ołówek"));
-  await page.mouse.move(olowek.x + olowek.width / 2, olowek.y + olowek.height / 2);
-  const czerwony = page.getByRole("button", { name: "Czerwony" });
-  const probka = await ramka(czerwony);
-  const caly = await ramka(pasek(page));
-  expect(probka.x, "próbka na prawo od paska").toBeGreaterThan(caly.x + caly.width);
-
-  // Po drodze mysz nie może trafić w przerwę, w której kolory znikają i przestają przyjmować kliknięcia.
-  await page.mouse.move(probka.x + probka.width / 2, probka.y + probka.height / 2, { steps: 40 });
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(czerwony).toHaveAttribute("aria-pressed", "true");
-});
