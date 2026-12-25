@@ -22,7 +22,7 @@ type Przycisk = "left" | "middle";
 test.use({ trace: "off" });
 
 // Fragment okna 1280×720 bez nagłówka i paska narzędzi.
-const POLE = { x: 0, y: 80, width: 1280, height: 520 };
+const POLE = { x: 96, y: 80, width: 1184, height: 520 };
 
 /** Prostokąt wokół wszystkiego, co narysowane w POLU, we współrzędnych okna. Blade kropki tła są pomijane. */
 async function farba(page: Page): Promise<Prostokat | null> {
