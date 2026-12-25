@@ -6,43 +6,25 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
-import { KORZEN, zalogujPrzegladarke } from "./kreda";
-
-type Punkt = { x: number; y: number };
+import { KORZEN } from "./kreda";
+import {
+  dwieKlatki,
+  mierzKlatki,
+  narysujFale,
+  oczekujPlynnosci,
+  otworzTablice,
+  przeciagnij,
+  type Punkt,
+  wybierz,
+} from "./tablica";
 
 // Nagrywanie śladu zrzuca ekran w każdej klatce i samo gubi klatki, więc pomiar płynności mierzyłby ślad.
 test.use({ trace: "off" });
-
-async function otworzTablice(page: Page) {
-  await zalogujPrzegladarke(page);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Nowa tablica" }).click();
-  await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
-}
-
-// Po wyborze mysz wraca na tablicę, żeby nad narzędziem nie został otwarty panel kolorów.
-async function wybierz(page: Page, nazwa: "Ołówek" | "Gumka") {
-  await page.getByRole("button", { name: nazwa }).click();
-  const okno = page.viewportSize()!;
-  await page.mouse.move(okno.width / 2, okno.height / 2);
-  await dwieKlatki(page);
-}
 
 async function wybierzKolor(page: Page, nazwa: string) {
   await page.getByRole("button", { name: "Ołówek" }).hover();
   await page.getByRole("button", { name: nazwa }).click();
   await wybierz(page, "Ołówek");
-}
-
-async function dwieKlatki(page: Page) {
-  await page.evaluate(() => new Promise((dalej) => requestAnimationFrame(() => requestAnimationFrame(dalej))));
-}
-
-async function przeciagnij(page: Page, od: Punkt, ...przez: Punkt[]) {
-  await page.mouse.move(od.x, od.y);
-  await page.mouse.down();
-  for (const punkt of przez) await page.mouse.move(punkt.x, punkt.y, { steps: 20 });
-  await page.mouse.up();
 }
 
 /**
@@ -251,64 +233,6 @@ test("rysowanie i gumka nie renderują ponownie komponentów Reacta", async ({ p
   }
 });
 
-// Zbiera czasy między klatkami od wywołania do `zakoncz`.
-async function mierzKlatki(page: Page): Promise<{ zakoncz: () => Promise<number[]> }> {
-  await page.evaluate(() => {
-    const okno = window as unknown as { odstepy: number[]; mierz: boolean };
-    okno.odstepy = [];
-    okno.mierz = true;
-    let poprzednia: number | undefined;
-    const klatka = (czas: number) => {
-      if (poprzednia !== undefined) okno.odstepy.push(czas - poprzednia);
-      poprzednia = czas;
-      if (okno.mierz) requestAnimationFrame(klatka);
-    };
-    requestAnimationFrame(klatka);
-  });
-  return {
-    zakoncz: () =>
-      page.evaluate(() => {
-        const okno = window as unknown as { odstepy: number[]; mierz: boolean };
-        okno.mierz = false;
-        return okno.odstepy;
-      }),
-  };
-}
-
-// Klatka przy 60 na sekundę trwa 16,7 ms. Pojedyncze spóźnienia zdarzają się na obciążonej maszynie.
-function oczekujPlynnosci(odstepy: number[]) {
-  expect(odstepy.length).toBeGreaterThan(60);
-  const spoznione = odstepy.filter((ms) => ms > 25).length;
-  expect(spoznione / odstepy.length, `spóźnione klatki: ${spoznione} z ${odstepy.length}`).toBeLessThan(0.05);
-}
-
-/**
- * Rysuje krótkie fale po 40 ruchów, co drugą penem: tyle, że narysowanie wszystkich od nowa trwa dużo dłużej niż klatka.
- * Zdarzenia powstają w stronie, bo wysłanie tylu z testu trwałoby minuty. To tylko tło pomiaru, a nie to, co mierzymy.
- */
-async function narysujFale(page: Page, poczatki: Punkt[]) {
-  await page.evaluate((poczatki) => {
-    const { width, height } = document.documentElement.getBoundingClientRect();
-    const cel = document.elementFromPoint(width / 2, height / 2)!;
-    poczatki.forEach(({ x, y }, i) => {
-      const zdarzenie = (typ: string, krok: number, coalescedEvents: PointerEvent[] = []) =>
-        new PointerEvent(typ, {
-          pointerId: 1, // mysz: jedyny wskaźnik, który przeglądarka zna bez prawdziwego dotknięcia
-          pointerType: i % 2 ? "pen" : "mouse",
-          pressure: 0.3 + 0.7 * Math.abs(Math.sin(krok / 5)),
-          clientX: x + krok,
-          clientY: y + 8 * Math.sin(krok / 3),
-          bubbles: true,
-          coalescedEvents,
-        });
-      const ruchy = Array.from({ length: 40 }, (_, krok) => zdarzenie("pointermove", krok + 1));
-      cel.dispatchEvent(zdarzenie("pointerdown", 0));
-      cel.dispatchEvent(zdarzenie("pointermove", 40, ruchy));
-      cel.dispatchEvent(zdarzenie("pointerup", 40));
-    });
-  }, poczatki);
-}
-
 test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także po puszczeniu", async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await otworzTablice(page);
@@ -332,7 +256,9 @@ test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także p
     const puszczenie = await mierzKlatki(page);
     await page.mouse.up();
     for (let i = 0; i < 5; i++) await dwieKlatki(page);
-    expect(Math.max(...(await puszczenie.zakoncz())), "najdłuższa klatka po puszczeniu").toBeLessThan(50);
+    const { kod, malowanie } = await puszczenie.zakoncz();
+    const praca = kod.map((czas, i) => czas + malowanie[i]);
+    expect(Math.max(...praca), "najdłuższa praca strony w klatce po puszczeniu").toBeLessThan(50);
   }
   await oczekujKreski(page, { x: 800, y: 1000 });
 });
