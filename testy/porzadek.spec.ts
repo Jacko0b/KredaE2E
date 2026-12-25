@@ -4,10 +4,10 @@
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { KORZEN } from "./serwer";
 
-const KORZEN = process.env.KORZEN ?? resolve("..");
 const REPO = ["KredaClient", "KredaServer", "KredaEnvironment", "KredaE2E"];
 const SLAD = /postgres|jackc\/|\bpgx(pool)?\b|DATABASE_URL|\bpsql\b|\bPG(HOST|USER|PASSWORD)\b|\bpg_(hba|isready|advisory)/i;
 // Ten plik musi nazwać to, czego szuka, a skróty w package-lock.json są losowymi ciągami znaków.

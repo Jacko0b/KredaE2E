@@ -27,9 +27,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import WebSocket from "ws";
-import {
-  katalogTymczasowy, KORZEN, nowaOsoba, SERWER, sprzatajPoTestach, uruchom, utworzTablice, zakoncz, zakonczony,
-} from "./kreda";
+import { nowaOsoba, utworzTablice } from "./konta";
+import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zakonczony } from "./serwer";
 
 sprzatajPoTestach();
 
@@ -434,7 +433,7 @@ test("błędne, zbyt duże i zbyt częste wiadomości kończą się błędem lub
     "to nie JSON": ["{"],
     "nieznany typ": [{ typ: "nieznany" }],
     "zły kolor": [zmiana(dodaj({ ...kreska(TU), kolor: "czarny" }))],
-    "usunięcie nieistniejącego": [zmiana({ operacja: "usun", id: randomUUID() })],
+    "zmiana nieistniejącego": [zmiana({ operacja: "zmien", element: kreska(TU) })],
     "ponad 64 KB": [{ typ: "kursor", x: 0, y: 0, smiec: "a".repeat(70_000) }],
     "500 wiadomości naraz": Array.from({ length: 500 }, () => ({ typ: "kursor", x: 0, y: 0 })),
   };
@@ -615,4 +614,19 @@ test("po SIGTERM z wieloma czekającymi dużymi listami serwer kończy w 5 sekun
   const wBazie = new Set(await po.wczytajCaly(TU));
   const brakujace = potwierdzone.filter(({ elementy }) => !elementy.every((e) => wBazie.has(e.id)));
   expect(brakujace.map(({ id }) => id), "potwierdzone listy, których nie ma w bazie").toEqual([]);
+});
+
+test("usunięcie elementu, którego już nie ma, nie blokuje reszty listy", async () => {
+  const { miejsce, osoby } = await tablicaZOsobami(2);
+  const [ola, kuba] = await otworzKarty(miejsce, osoby);
+  for (const karta of [ola, kuba]) await karta.patrz([TU]);
+  const [dawna, druga, nowa] = [kreska(TU), kreska(TU), kreska(TU)];
+  await ola.zapisz([dodaj(dawna), dodaj(druga)]);
+  await ola.zapisz([{ operacja: "usun", id: dawna.id }]);
+
+  await ola.zapisz([{ operacja: "usun", id: dawna.id }, { operacja: "usun", id: druga.id }, dodaj(nowa)]);
+
+  await kuba.zmianaElementu(druga.id, "usun");
+  await kuba.zmianaElementu(nowa.id);
+  expect(idElementow(await (await Karta.otworz(miejsce, osoby[1])).patrz([TU]))).toEqual([nowa.id]);
 });

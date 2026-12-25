@@ -5,16 +5,28 @@
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { farba, POLE, policzPiksele, type Prostokat } from "./piksele";
-import { dotyk, dwieKlatki, otworzTablice, przeciagnij, type Punkt, wybierz } from "./tablica";
+import {
+  dokrecDo,
+  dotyk,
+  dwieKlatki,
+  kolko,
+  napisPrzyblizenia,
+  otworzTablice,
+  panelPrzyblizenia,
+  procentPrzyblizenia,
+  przeciagnij,
+  type Punkt,
+  wybierz,
+} from "./tablica";
 
 // Okno 1280×720. Płótno zajmuje je całe, więc jego środek to środek okna.
 const SRODEK = { x: 640, y: 360 };
 
-const panel = (page: Page) => page.getByRole("group", { name: "Przybliżenie" });
-const napis = (page: Page) => panel(page).getByText(/^\d+%$/);
+const panel = panelPrzyblizenia;
+const napis = napisPrzyblizenia;
 const pomniejsz = (page: Page) => panel(page).getByRole("button", { name: "Oddal" });
 const powieksz = (page: Page) => panel(page).getByRole("button", { name: "Przybliż" });
-const procent = async (page: Page) => parseInt(await napis(page).innerText(), 10);
+const procent = procentPrzyblizenia;
 
 /** Gdzie ma być prostokąt po przybliżeniu `skala` razy, gdy punkt tablicy spod `z` ląduje pod `na`. */
 function poPrzyblizeniu({ x0, y0, x1, y1 }: Prostokat, skala: number, z: Punkt, na: Punkt = z): Prostokat {
@@ -44,29 +56,6 @@ async function tablicaZeZnakiem(page: Page): Promise<Prostokat> {
   await dwieKlatki(page);
   await expect(napis(page)).toHaveText("100%");
   return (await farba(page))!;
-}
-
-/** Kręci kółkiem i czeka, aż strona dostanie zdarzenie i je narysuje. `klawisz` to trzymany Ctrl lub Cmd. */
-async function kolko(page: Page, deltaY: number, klawisz: "Control" | "Meta" = "Control") {
-  const licznik = () => page.evaluate(() => (window as unknown as { kolka: number }).kolka);
-  await page.evaluate(() => {
-    const okno = window as unknown as { kolka?: number };
-    if (okno.kolka !== undefined) return;
-    okno.kolka = 0;
-    window.addEventListener("wheel", () => okno.kolka!++, { capture: true });
-  });
-  const przed = await licznik();
-  await page.keyboard.down(klawisz);
-  await page.mouse.wheel(0, deltaY);
-  await expect.poll(licznik, "kółko dotarło do strony").toBeGreaterThan(przed);
-  await page.keyboard.up(klawisz);
-  await dwieKlatki(page);
-}
-
-/** Kręci, aż napis pokaże granicę zakresu. */
-async function dokrecDo(page: Page, granica: 50 | 400) {
-  for (let i = 0; i < 20 && (await procent(page)) !== granica; i++) await kolko(page, granica === 400 ? -100 : 100);
-  await expect(napis(page)).toHaveText(`${granica}%`);
 }
 
 const SPOSOBY = [

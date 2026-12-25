@@ -10,13 +10,11 @@
  * ma liczbę osób jako liczbę w treści JSON, a liczba spoza 1–10 daje 400.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Browser, expect, type Page, type Request, test } from "@playwright/test";
-import { HASLO, komenda, nowyNick, SERWER, sprzatajPoTestach, widacTablice, zalogujPrzegladarke } from "./kreda";
-
-sprzatajPoTestach();
+import { HASLO, komenda, nowaTablica, nowyNick, widacTablice, zalogujPrzegladarke } from "./konta";
+import { bajtyBazy, SERWER } from "./serwer";
 
 // Każde konto i logowanie liczy celowo powolny skrót hasła.
 test.describe.configure({ timeout: 90_000 });
@@ -54,10 +52,7 @@ const nowyGosc = async (browser: Browser) => (await browser.newContext()).newPag
 // Loguje właściciela na tej stronie i otwiera jego nową tablicę.
 async function wlascicielNaTablicy(page: Page) {
   const nick = await zalogujPrzegladarke(page);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Nowa tablica" }).click();
-  await page.waitForURL(/\/tablica\/[0-9a-f-]{36}$/);
-  const adres = page.url();
+  const adres = await nowaTablica(page);
   return { nick, adres, id: adres.split("/").pop()! };
 }
 
@@ -135,8 +130,7 @@ test("osoba z zaproszeniem zakłada konto i trafia na tablicę, a bez zaproszeni
   const wpis = wBazie((baza) => baza.prepare("SELECT wygasa FROM zaproszenia WHERE skrot = ?").get(skrot(klucz)));
   expect(wpis, "w bazie jest skrót klucza").toBeDefined();
   expect(Math.abs((wpis!.wygasa as number) - teraz - DOBA), "ważne 24 godziny").toBeLessThan(120);
-  const dane = process.env.KREDA_DANE!;
-  const baza = Buffer.concat(readdirSync(dane).filter((p) => p.startsWith("kreda.db")).map((p) => readFileSync(join(dane, p))));
+  const baza = bajtyBazy(process.env.KREDA_DANE!);
   expect(baza.includes(klucz), "klucz jawnie w bazie").toBe(false);
 
   // Samo otwarcie linku, także kilka razy, niczego nie zużywa.

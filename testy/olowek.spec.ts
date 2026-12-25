@@ -1,9 +1,19 @@
 /** KRE-019 (F04): gładki ołówek z naciskiem pena, sprawdzany po pikselach, także w drugiej przeglądarce. */
 import { expect, type Page, test } from "@playwright/test";
-import { wlasciciel, zaproszona } from "./osoby";
-import { sprzatajPoTestach } from "./kreda";
+import { oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
 import { policzPiksele } from "./piksele";
-import { dwieKlatki, otworzTablice, poziomo, prowadzPen, przekroj, type Punkt, wybierz } from "./tablica";
+import { sprzatajPoTestach } from "./serwer";
+import {
+  dwieKlatki,
+  napisPrzyblizenia,
+  otworzTablice,
+  panelPrzyblizenia,
+  poziomo,
+  prowadzPen,
+  przekroj,
+  type Punkt,
+  wybierz,
+} from "./tablica";
 
 sprzatajPoTestach();
 
@@ -64,10 +74,9 @@ async function falowanie(page: Page, skala: number, doKata: number): Promise<num
 }
 
 async function przybliz(page: Page, przycisk: "Przybliż" | "Oddal", procent: number) {
-  const panel = page.getByRole("group", { name: "Przybliżenie" });
-  const napis = panel.getByText(/^\d+%$/);
+  const napis = napisPrzyblizenia(page);
   for (let i = 0; i < 10 && (await napis.innerText()) !== `${procent}%`; i++) {
-    await panel.getByRole("button", { name: przycisk }).click();
+    await panelPrzyblizenia(page).getByRole("button", { name: przycisk }).click();
   }
   await expect(napis).toHaveText(`${procent}%`);
   await dwieKlatki(page);
@@ -135,7 +144,7 @@ test("pen grubieje płynnie z naciskiem, mysz ma stałą grubość, a druga osob
   const ola = await wlasciciel(browser);
   const kuba = await zaproszona(browser, ola);
   for (const { page } of [ola, kuba]) {
-    await expect(page.getByRole("region", { name: "Obecność" }).getByRole("status")).toContainText("Połączono");
+    await oczekujPolaczenia(page);
     await wybierz(page, "Ołówek");
   }
 

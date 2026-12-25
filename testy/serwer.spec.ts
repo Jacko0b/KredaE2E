@@ -8,10 +8,11 @@ import { existsSync, readdirSync, readFileSync, readlinkSync, statSync } from "n
 import { connect } from "node:net";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { nowaOsoba, status, utworzTablice } from "./konta";
 import {
-  folderStrony, katalogTymczasowy, nowaOsoba, sprzatajPoTestach, REPO_SERWERA, SERWER, status, uruchom, utworzTablice, wolnyPort,
-  wystartuj, zakoncz, zakonczony, zbuduj,
-} from "./kreda";
+  folderStrony, katalogTymczasowy, REPO_SERWERA, SERWER, sprzatajPoTestach, uruchom, wolnyPort, wystartuj, zakoncz,
+  zakonczony, zbuduj,
+} from "./serwer";
 
 sprzatajPoTestach();
 
