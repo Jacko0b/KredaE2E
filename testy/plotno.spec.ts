@@ -18,16 +18,11 @@ import {
   przekroj,
   type Punkt,
   wybierz,
+  wybierzKolor,
 } from "./tablica";
 
 // Nagrywanie śladu zrzuca ekran w każdej klatce i samo gubi klatki, więc pomiar płynności mierzyłby ślad.
 test.use({ trace: "off" });
-
-async function wybierzKolor(page: Page, nazwa: string) {
-  await page.getByRole("button", { name: "Ołówek" }).click();
-  await page.getByRole("button", { name: nazwa }).click();
-  await page.keyboard.press("Escape");
-}
 
 /** Różne kolory pikseli w podanym fragmencie ekranu, każdy raz, jako „r,g,b”. */
 function odcienie(page: Page, wycinek: Wycinek): Promise<string[]> {
