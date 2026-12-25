@@ -16,7 +16,7 @@ import WebSocket from "ws";
 import {
   CIASTECZKO, katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zalogujPrzegladarke,
 } from "./kreda";
-import { policzPiksele, type Wycinek } from "./piksele";
+import { policzPiksele } from "./piksele";
 import { przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
 
 sprzatajPoTestach();
@@ -37,9 +37,8 @@ const FIOLETOWY: Kolor = [230, 204, 230];
 const naKresce = (y: number): Punkt[] => [300, 500, 700].map((x) => ({ x, y }));
 const narysuj = (page: Page, y: number) => przeciagnij(page, { x: 250, y }, { x: 750, y });
 
-const piksele = (page: Page, wycinek: Wycinek) => policzPiksele(page, wycinek, ({ data }) => [...data]);
-
-const pikselW = async (page: Page, { x, y }: Punkt) => (await piksele(page, { x, y, width: 1, height: 1 })).slice(0, 3);
+const pikselW = (page: Page, { x, y }: Punkt) =>
+  policzPiksele(page, { x, y, width: 1, height: 1 }, ({ data }) => [...data.slice(0, 3)]);
 
 async function oczekujKoloru(page: Page, kolor: Kolor, punkty: Punkt[]) {
   for (const punkt of punkty) {
@@ -60,10 +59,19 @@ async function oczekujPustki(page: Page, punkty: Punkt[]) {
   }
 }
 
-/** Środek tablicy, na którym rysują testy, bez paneli. */
-const rysunek = (page: Page) => piksele(page, { x: 200, y: 200, width: 600, height: 320 });
+/**
+ * Piksele środka tablicy, na którym rysują testy, bez paneli. Z przeglądarki idą jako tekst, znak na liczbę, bo tablica
+ * setek tysięcy liczb szłaby kilka sekund.
+ */
+async function rysunek(page: Page): Promise<Buffer> {
+  const srodek = { x: 200, y: 200, width: 600, height: 320 };
+  const tekst = await policzPiksele(page, srodek, ({ data }) =>
+    Array.from(data, (liczba) => String.fromCharCode(liczba)).join(""),
+  );
+  return Buffer.from(tekst, "latin1");
+}
 
-async function oczekujTegoSamego(page: Page, wzor: number[]) {
+async function oczekujTegoSamego(page: Page, wzor: Buffer) {
   await expect
     .poll(async () => {
       const teraz = await rysunek(page);
