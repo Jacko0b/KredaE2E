@@ -5,7 +5,7 @@
 import { type Browser, expect, type Page } from "@playwright/test";
 import { nowaTablica, zalogujPrzegladarke } from "./konta";
 import { policzPiksele } from "./piksele";
-import { SERWER } from "./serwer";
+import { nowaPrzegladarka, SERWER } from "./serwer";
 import type { Punkt } from "./tablica";
 
 export type Kolor = [number, number, number];
@@ -58,7 +58,7 @@ export type Miejsce = { adres?: string; dane?: string };
 
 /** Nowa przeglądarka z zalogowaną osobą. `przygotuj` może ją podsłuchać, zanim otworzy tablicę. */
 async function nowaOsoba(browser: Browser, { adres = SERWER, dane }: Miejsce = {}) {
-  const page = await (await browser.newContext({ baseURL: adres })).newPage();
+  const page = await nowaPrzegladarka(browser, { baseURL: adres });
   const nick = await zalogujPrzegladarke(page, adres, dane);
   return { page, nick };
 }

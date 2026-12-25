@@ -18,13 +18,26 @@ export const panelRysowania = (page: Page) => page.getByRole("group", { name: "N
 export const wPanelu = (page: Page, nazwa: string) =>
   panelRysowania(page).getByRole("button", { name: nazwa, exact: true });
 
-/** Otwiera panel rysowania, naciska w nim kolejno przyciski i go zamyka, żeby nie zasłaniał zrzutów i pomiarów. */
-export async function wybierzWPanelu(page: Page, ...nazwy: string[]) {
+export const suwakGrubosci = (page: Page, narzedzie: "ołówka" | "zakreślacza") =>
+  panelRysowania(page).getByRole("slider", { name: `Grubość ${narzedzie}` });
+export const wlasnyKolor = (page: Page) => panelRysowania(page).getByLabel("Własny kolor", { exact: true });
+
+export async function otworzPanel(page: Page) {
   await rysowanie(page).click();
-  for (const nazwa of nazwy) await wPanelu(page, nazwa).click();
+  await expect(panelRysowania(page)).toBeVisible();
+}
+
+export async function zamknijPanel(page: Page) {
   await page.keyboard.press("Escape");
   await expect(panelRysowania(page)).toBeHidden();
   await dwieKlatki(page);
+}
+
+/** Otwiera panel rysowania, naciska w nim kolejno przyciski i go zamyka, żeby nie zasłaniał zrzutów i pomiarów. */
+export async function wybierzWPanelu(page: Page, ...nazwy: string[]) {
+  await otworzPanel(page);
+  for (const nazwa of nazwy) await wPanelu(page, nazwa).click();
+  await zamknijPanel(page);
 }
 
 export async function wybierz(page: Page, nazwa: "Ołówek" | "Zakreślacz" | "Gumka" | "Łapka") {

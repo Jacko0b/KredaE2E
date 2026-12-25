@@ -1,7 +1,7 @@
 /**
  * Wspólne dla testów o serwerze: ścieżki repo, budowanie ./cmd/kreda, własne kopie serwera na wolnych portach
- * i pliki, które po sobie zostawiają. Plik testów, który uruchamia procesy albo zakłada foldery tymczasowe,
- * wywołuje raz sprzatajPoTestach().
+ * i to, co testy po sobie zostawiają. Plik testów, który uruchamia procesy, zakłada foldery tymczasowe albo otwiera
+ * dodatkowe przeglądarki, wywołuje raz sprzatajPoTestach().
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { type Browser, type BrowserContext, type BrowserContextOptions, expect, test } from "@playwright/test";
 
 export const KORZEN = process.env.KORZEN ?? resolve("..");
 export const REPO_SERWERA = join(KORZEN, "KredaServer");
@@ -17,16 +17,26 @@ export const SERWER = `http://localhost:${process.env.PORT_SERWERA ?? 5100}`;
 
 const procesy: ChildProcess[] = [];
 const katalogi: string[] = [];
+const przegladarki: BrowserContext[] = [];
 const programy = new Map<string, string>();
 
 export function sprzatajPoTestach() {
   test.afterEach(async () => {
+    // Karta, która straciła serwer, ciągle łączy się od nowa i spowalniałaby wszystkie następne testy.
+    await Promise.all(przegladarki.splice(0).map((p) => p.close()));
     await Promise.all(procesy.splice(0).map((p) => zakoncz(p, "SIGKILL")));
   });
   test.afterAll(() => {
     for (const k of katalogi.splice(0)) rmSync(k, { recursive: true, force: true });
     programy.clear();
   });
+}
+
+/** Strona w osobnej przeglądarce, z własnymi ciasteczkami. Test sam jej nie zamyka. */
+export async function nowaPrzegladarka(browser: Browser, opcje?: BrowserContextOptions) {
+  const przegladarka = await browser.newContext(opcje);
+  przegladarki.push(przegladarka);
+  return przegladarka.newPage();
 }
 
 export function katalogTymczasowy(): string {
