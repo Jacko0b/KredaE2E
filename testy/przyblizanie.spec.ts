@@ -4,7 +4,7 @@
  * „Oddal” i „Przybliż” oraz procentem zapisanym jako „100%”, bez nowych data-testid.
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
-import { dwieKlatki, otworzTablice, przeciagnij, type Punkt, wybierz } from "./tablica";
+import { dwieKlatki, otworzTablice, przeciagnij, type Punkt, wybierz, zrzutBezObecnosci } from "./tablica";
 
 type Prostokat = { x0: number; y0: number; x1: number; y1: number };
 
@@ -21,7 +21,7 @@ const procent = async (page: Page) => parseInt(await napis(page).innerText(), 10
 
 /** Prostokąt wokół wszystkiego, co narysowane we fragmencie okna. Blade kropki tła są pomijane. */
 async function farba(page: Page, clip = POLE): Promise<Prostokat | null> {
-  const obraz = await page.screenshot({ clip });
+  const obraz = await zrzutBezObecnosci(page, clip);
   return page.evaluate(
     async ({ dane, pole }) => {
       const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));

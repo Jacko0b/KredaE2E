@@ -36,7 +36,7 @@ Dockerfile w KredaEnvironment:
 ## Klient (`KredaClient`, React + TypeScript)
 
 - Woła API pod adresem, z którego został otwarty. Nie ma ustawienia z adresem serwera.
-- `npm run dev` podaje stronę z Vite i przekazuje `/api` do serwera na porcie `PORT_SERWERA`, domyślnie 5000.
+- `npm run dev` podaje stronę z Vite i przekazuje `/api`, razem z WebSocketem, do serwera na porcie `PORT_SERWERA`, domyślnie 5000.
 - `npm run lint` i `npm test` (`vitest run`, bez trybu ciągłego).
 
 ## Porty i dane

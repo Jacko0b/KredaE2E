@@ -13,6 +13,7 @@ import {
   przeciagnij,
   type Punkt,
   wybierz,
+  zrzutBezObecnosci,
 } from "./tablica";
 
 type Prostokat = { x0: number; y0: number; x1: number; y1: number };
@@ -26,7 +27,7 @@ const POLE = { x: 96, y: 80, width: 1184, height: 520 };
 
 /** Prostokąt wokół wszystkiego, co narysowane w POLU, we współrzędnych okna. Blade kropki tła są pomijane. */
 async function farba(page: Page): Promise<Prostokat | null> {
-  const obraz = await page.screenshot({ clip: POLE });
+  const obraz = await zrzutBezObecnosci(page, POLE);
   return page.evaluate(
     async ({ dane, pole }) => {
       const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));

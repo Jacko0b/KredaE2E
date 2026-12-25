@@ -4,6 +4,11 @@ import { zalogujPrzegladarke } from "./kreda";
 
 export type Punkt = { x: number; y: number };
 
+/** Zrzut bez panelu „Obecność”: leży nad tablicą, a jego tekst wyglądałby przy szukaniu farby jak kreska. */
+export function zrzutBezObecnosci(page: Page, clip: { x: number; y: number; width: number; height: number }) {
+  return page.screenshot({ clip, mask: [page.getByRole("region", { name: "Obecność" })], maskColor: "white" });
+}
+
 export async function otworzTablice(page: Page) {
   await zalogujPrzegladarke(page);
   await page.goto("/");
