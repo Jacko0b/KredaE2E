@@ -1,26 +1,24 @@
 /**
- * Panel kolorów ołówka: otwieranie naciśnięciem i dotykiem, zamykanie, wielkość próbek i położenie w oknie.
- * Potrzebuje przycisku „Ołówek” z aria-expanded i grupy (role="group") o nazwie „Kolor ołówka”, która jest widoczna
- * tylko wtedy, gdy panel jest otwarty. Bez nowych data-testid.
+ * Panel rysowania: otwieranie naciśnięciem i dotykiem, zamykanie, wielkość próbek i położenie w oknie.
+ * Potrzebuje przycisku „Rysowanie” z aria-expanded i grupy (role="group") o nazwie „Narzędzia rysowania”, która jest
+ * widoczna tylko wtedy, gdy panel jest otwarty. Bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { policzPiksele } from "./piksele";
-import { dwieKlatki, otworzTablice, przekroj, wybierz } from "./tablica";
+import { dwieKlatki, otworzTablice, panelRysowania as panel, przekroj, rysowanie, wybierz } from "./tablica";
 
-const KOLORY = ["Czarny", "Czerwony", "Zielony", "Niebieski", "Pomarańczowy", "Fioletowy półprzezroczysty"];
+const KOLORY = ["Czarny", "Czerwony", "Zielony", "Niebieski", "Pomarańczowy"];
 
-const olowek = (page: Page) => page.getByRole("button", { name: "Ołówek", exact: true });
-const panel = (page: Page) => page.getByRole("group", { name: "Kolor ołówka" });
-const probka = (page: Page, nazwa: string) => panel(page).getByRole("button", { name: nazwa, exact: true });
+const wPanelu = (page: Page, nazwa: string) => panel(page).getByRole("button", { name: nazwa, exact: true });
 
 async function oczekujOtwartego(page: Page, kiedy: string) {
   await expect(panel(page), kiedy).toBeVisible();
-  await expect(olowek(page), kiedy).toHaveAttribute("aria-expanded", "true");
+  await expect(rysowanie(page), kiedy).toHaveAttribute("aria-expanded", "true");
 }
 
 async function oczekujZamknietego(page: Page, kiedy: string) {
   await expect(panel(page), kiedy).toBeHidden();
-  await expect(olowek(page), kiedy).toHaveAttribute("aria-expanded", "false");
+  await expect(rysowanie(page), kiedy).toHaveAttribute("aria-expanded", "false");
 }
 
 async function ramka(element: Locator) {
@@ -28,72 +26,72 @@ async function ramka(element: Locator) {
   return (await element.boundingBox())!;
 }
 
-test("kolory otwiera kliknięcie i Enter na Ołówku, a samo najechanie myszą nie", async ({ page }) => {
+test("panel otwiera kliknięcie i Enter na „Rysowaniu”, a samo najechanie myszą nie", async ({ page }) => {
   await otworzTablice(page);
   await oczekujZamknietego(page, "po wejściu na tablicę");
 
-  await olowek(page).hover();
+  await rysowanie(page).hover();
   await dwieKlatki(page);
   await oczekujZamknietego(page, "po najechaniu myszą");
 
-  await olowek(page).click();
+  await rysowanie(page).click();
   await oczekujOtwartego(page, "po kliknięciu");
   await page.mouse.move(600, 400);
   await dwieKlatki(page);
   await oczekujOtwartego(page, "po zjechaniu myszą");
 
-  await olowek(page).click();
+  await rysowanie(page).click();
   await oczekujZamknietego(page, "po drugim kliknięciu");
-  await olowek(page).press("Enter");
+  await rysowanie(page).press("Enter");
   await oczekujOtwartego(page, "po Enterze");
   await page.keyboard.press("Tab");
-  await expect(probka(page, "Czarny"), "pierwsza próbka jest zaraz za Ołówkiem").toBeFocused();
+  await expect(wPanelu(page, "Ołówek"), "panel jest zaraz za „Rysowaniem”").toBeFocused();
 });
 
 test.describe("na ekranie dotykowym", () => {
   test.use({ hasTouch: true });
 
-  test("kolory otwiera i zamyka dotknięcie Ołówka", async ({ page }) => {
+  test("panel otwiera i zamyka dotknięcie „Rysowania”", async ({ page }) => {
     await otworzTablice(page);
     await oczekujZamknietego(page, "po wejściu na tablicę");
-    await olowek(page).tap();
+    await rysowanie(page).tap();
     await oczekujOtwartego(page, "po dotknięciu");
-    await probka(page, "Czerwony").tap();
-    await expect(probka(page, "Czerwony")).toHaveAttribute("aria-pressed", "true");
+    await wPanelu(page, "Czerwony").tap();
+    await expect(wPanelu(page, "Czerwony")).toHaveAttribute("aria-pressed", "true");
     await oczekujOtwartego(page, "po wyborze koloru");
-    await olowek(page).tap();
+    await rysowanie(page).tap();
     await oczekujZamknietego(page, "po drugim dotknięciu");
   });
 });
 
-test("panel zamyka ponowne naciśnięcie Ołówka, Escape, inne narzędzie i początek rysowania", async ({ page }) => {
+test("panel zamyka ponowne naciśnięcie „Rysowania”, Escape, inne narzędzie i początek rysowania", async ({ page }) => {
   await otworzTablice(page);
 
-  await olowek(page).click();
+  await rysowanie(page).click();
   await oczekujOtwartego(page, "po kliknięciu");
-  await probka(page, "Niebieski").click();
+  await wPanelu(page, "Niebieski").click();
   await oczekujOtwartego(page, "po wyborze koloru");
-  await expect(probka(page, "Niebieski")).toBeFocused();
+  await expect(wPanelu(page, "Niebieski")).toBeFocused();
   await page.keyboard.press("Escape");
   await oczekujZamknietego(page, "po Escape");
-  await expect(olowek(page), "fokus wraca na Ołówek").toBeFocused();
+  await expect(rysowanie(page), "fokus wraca na „Rysowanie”").toBeFocused();
 
-  await olowek(page).click();
+  await rysowanie(page).click();
   await oczekujOtwartego(page, "po kliknięciu");
-  await olowek(page).click();
-  await oczekujZamknietego(page, "po ponownym naciśnięciu Ołówka");
+  await rysowanie(page).click();
+  await oczekujZamknietego(page, "po ponownym naciśnięciu „Rysowania”");
 
   for (const narzedzie of ["Łapka", "Gumka"] as const) {
-    // Najpierw inne narzędzie jest aktywne, więc to kliknięcie wybiera Ołówek i od razu otwiera panel.
+    // Najpierw inne narzędzie jest aktywne, więc to kliknięcie wybiera „Rysowanie” i od razu otwiera panel.
     await wybierz(page, narzedzie);
-    await olowek(page).click();
-    await oczekujOtwartego(page, `po wyborze Ołówka, gdy aktywne było: ${narzedzie}`);
+    await rysowanie(page).click();
+    await oczekujOtwartego(page, `po wyborze „Rysowania”, gdy aktywne było: ${narzedzie}`);
     await page.getByRole("button", { name: narzedzie, exact: true }).click();
     await expect(panel(page), `po wyborze: ${narzedzie}`).toBeHidden();
     await expect(page.getByRole("button", { name: narzedzie, exact: true })).toHaveAttribute("aria-pressed", "true");
   }
 
-  await olowek(page).click();
+  await rysowanie(page).click();
   await oczekujOtwartego(page, "przed rysowaniem");
   await page.mouse.move(600, 400);
   await page.mouse.down();
@@ -101,9 +99,20 @@ test("panel zamyka ponowne naciśnięcie Ołówka, Escape, inne narzędzie i poc
   await page.mouse.up();
 });
 
+test("„Rysowanie” po innym narzędziu wraca do ostatnio wybranego w panelu i pokazuje jego ikonę", async ({ page }) => {
+  await otworzTablice(page);
+  await wybierz(page, "Zakreślacz");
+  await wybierz(page, "Gumka");
+  await expect(rysowanie(page).locator("img")).toHaveAttribute("src", "/zakreslacz.svg");
+
+  await rysowanie(page).click();
+  await expect(wPanelu(page, "Zakreślacz")).toHaveAttribute("aria-pressed", "true");
+  await expect(rysowanie(page)).toHaveAttribute("aria-pressed", "true");
+});
+
 test("kreska, której początek zamknął panel, zostaje w całości", async ({ page }) => {
   await otworzTablice(page);
-  await olowek(page).click();
+  await rysowanie(page).click();
   const caly = await ramka(panel(page));
   // Kreska zaczyna się obok panelu i przechodzi przez miejsce, w którym był.
   const y = Math.round(caly.y + caly.height / 2);
@@ -135,9 +144,9 @@ async function przekrojPoziomy(page: Page, element: Locator): Promise<number[][]
 
 test("próbki mają 44×44 px, a wybrana ma pierścień i aria-pressed", async ({ page }) => {
   await otworzTablice(page);
-  await olowek(page).click();
+  await rysowanie(page).click();
   for (const nazwa of KOLORY) {
-    const { width, height } = await ramka(probka(page, nazwa));
+    const { width, height } = await ramka(wPanelu(page, nazwa));
     expect(width, `${nazwa}: szerokość`).toBeGreaterThanOrEqual(44);
     expect(height, `${nazwa}: wysokość`).toBeGreaterThanOrEqual(44);
   }
@@ -145,10 +154,10 @@ test("próbki mają 44×44 px, a wybrana ma pierścień i aria-pressed", async (
   // Piksele od lewej krawędzi próbki 44 px: koło ma promień 14 px, przerwa sięga do 16 px, a pierścień do 19 px.
   // Brzegi są wygładzane, więc pytamy o „jasny” (tło) i „ciemny” ($color-text), a nie o dokładny kolor.
   async function oczekujPierscienia(nazwa: string, wybrana: boolean) {
-    await expect(probka(page, nazwa), nazwa).toHaveAttribute("aria-pressed", String(wybrana));
+    await expect(wPanelu(page, nazwa), nazwa).toHaveAttribute("aria-pressed", String(wybrana));
     await expect
       .poll(async () => {
-        const piksele = await przekrojPoziomy(page, probka(page, nazwa));
+        const piksele = await przekrojPoziomy(page, wPanelu(page, nazwa));
         const jasnosc = (i: number) => {
           if (Math.min(...piksele[i]) > 230) return "jasny";
           return Math.max(...piksele[i]) < 60 ? "ciemny" : piksele[i].join();
@@ -162,11 +171,11 @@ test("próbki mają 44×44 px, a wybrana ma pierścień i aria-pressed", async (
   await oczekujPierscienia("Czarny", true);
   await oczekujPierscienia("Czerwony", false);
 
-  await probka(page, "Czerwony").click();
+  await wPanelu(page, "Czerwony").click();
   await page.mouse.move(600, 400);
   await oczekujPierscienia("Czerwony", true);
   await oczekujPierscienia("Czarny", false);
-  expect((await przekrojPoziomy(page, probka(page, "Czerwony")))[12], "koło w swoim kolorze").toEqual([255, 0, 0]);
+  expect((await przekrojPoziomy(page, wPanelu(page, "Czerwony")))[12], "koło w swoim kolorze").toEqual([255, 0, 0]);
 });
 
 const DLUGA_NAZWA = "Plany na przyszły rok, pomysły zespołu i wszystko, co się jeszcze nie zmieściło";
@@ -180,7 +189,7 @@ for (const [width, height, gora] of [[390, 844, 72], [820, 1180, 16], [1440, 900
     });
     await page.setViewportSize({ width, height });
     await otworzTablice(page);
-    await olowek(page).click();
+    await rysowanie(page).click();
 
     const a = await ramka(panel(page));
     expect(a.x, "lewa krawędź w oknie").toBeGreaterThanOrEqual(0);
@@ -191,12 +200,15 @@ for (const [width, height, gora] of [[390, 844, 72], [820, 1180, 16], [1440, 900
     const inne = {
       "nagłówek": page.getByRole("heading", { name: DLUGA_NAZWA }).locator(".."),
       "przycisk „Zaproś”": page.getByRole("button", { name: "Zaproś" }),
-      "pasek narzędzi": page.getByRole("group", { name: "Narzędzia" }),
+      "pasek narzędzi": page.getByRole("group", { name: "Narzędzia", exact: true }),
     };
     for (const [nazwa, element] of Object.entries(inne)) {
       const b = await ramka(element);
       const nachodza = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
       expect(nachodza, `panel nachodzi na: ${nazwa}`).toBe(false);
     }
+
+    await wPanelu(page, "Zakreślacz").click();
+    expect(await ramka(panel(page)), "panel nie zmienia miejsca ani wielkości po zmianie narzędzia").toEqual(a);
   });
 }

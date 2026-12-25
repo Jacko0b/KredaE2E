@@ -1,6 +1,6 @@
 /**
  * Płótno tablicy: kreska, gumka, nacisk pena, gęste ekrany i płynność. Wynik sprawdzany po pikselach zrzutu ekranu,
- * więc test nie zależy od liczby i układu warstw. Narzędzia to przyciski o nazwach „Ołówek” i „Gumka”.
+ * więc test nie zależy od liczby i układu warstw. Narzędzia wybiera się przyciskami „Rysowanie” i „Gumka”.
  * Domyślny kolor kreski musi być nieprzezroczysty i wyraźny (np. czarny), inaczej pomiar jej nie zobaczy.
  */
 import { readFileSync } from "node:fs";
@@ -19,8 +19,8 @@ import {
   przeciagnij,
   przekroj,
   type Punkt,
+  rysowanie,
   wybierz,
-  wybierzKolor,
 } from "./tablica";
 
 // Nagrywanie śladu zrzuca ekran w każdej klatce i samo gubi klatki, więc pomiar płynności mierzyłby ślad.
@@ -279,11 +279,11 @@ async function piszPenemPrzez120Klatek(page: Page) {
   });
 }
 
-for (const kolor of ["Czarny", "Fioletowy półprzezroczysty"]) {
-  test(`długa kreska penem nie gubi klatek w trakcie rysowania, kolor: ${kolor}`, async ({ page }) => {
+for (const narzedzie of ["Ołówek", "Zakreślacz"] as const) {
+  test(`długa kreska penem nie gubi klatek w trakcie rysowania, narzędzie: ${narzedzie}`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await otworzTablice(page);
-    await wybierzKolor(page, kolor);
+    await wybierz(page, narzedzie);
 
     const rysowanie = await mierzKlatki(page);
     await piszPenemPrzez120Klatek(page);
@@ -292,30 +292,29 @@ for (const kolor of ["Czarny", "Fioletowy półprzezroczysty"]) {
   });
 }
 
-test("półprzezroczysta kreska penem ma na całej długości jeden odcień", async ({ page }) => {
+test("kreska zakreślacza penem ma na całej długości jeden odcień", async ({ page }) => {
   await otworzTablice(page);
-  await wybierzKolor(page, "Fioletowy półprzezroczysty");
+  await wybierz(page, "Zakreślacz");
 
   // Punkty leżą gęsto, więc części linii mocno na siebie zachodzą, a jest ich tyle, że linia powstaje w porcjach.
   const punkty = poziomo(310, 300, 800, 1);
   const podniesPen = await prowadzPen(page, punkty, (czesc) => (Math.round(czesc * (punkty.length - 1)) % 2 ? 1 : 0.8));
   await dwieKlatki(page);
-  expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "w trakcie").toEqual(["230,204,230"]);
+  expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "w trakcie").toEqual(["255,238,153"]);
 
   await podniesPen();
   await dwieKlatki(page);
-  expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "po puszczeniu").toEqual(["230,204,230"]);
+  expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "po puszczeniu").toEqual(["255,238,153"]);
 });
 
 test("kolor można wybrać samą klawiaturą", async ({ page }) => {
   await otworzTablice(page);
   const czerwony = page.getByRole("button", { name: "Czerwony" });
-  while (!(await page.getByRole("button", { name: "Ołówek" }).evaluate((e) => e === document.activeElement))) {
+  while (!(await rysowanie(page).evaluate((e) => e === document.activeElement))) {
     await page.keyboard.press("Tab");
   }
-  await page.keyboard.press("Enter"); // otwiera kolory
-  await page.keyboard.press("Tab"); // Czarny
-  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter"); // otwiera panel
+  for (const _ of ["Ołówek", "Zakreślacz", "Czarny", "Czerwony"]) await page.keyboard.press("Tab");
   await expect(czerwony).toBeFocused();
   await page.keyboard.press("Enter");
 

@@ -27,7 +27,7 @@ import {
 import { CIASTECZKO, HASLO } from "./konta";
 import { policzPiksele } from "./piksele";
 import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz } from "./serwer";
-import { przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
+import { przeciagnij, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
 
 sprzatajPoTestach();
 
@@ -39,8 +39,8 @@ const STRONA = join(KORZEN, "KredaE2E/.wyniki/kreda/strona");
 
 const CZERWONY: Kolor = [255, 0, 0];
 const NIEBIESKI: Kolor = [0, 0, 255];
-// Fioletowy o kryciu 20% na białym. Kreska narysowana dwa razy byłaby wyraźnie ciemniejsza.
-const FIOLETOWY: Kolor = [230, 204, 230];
+// Zakreślacz o kryciu 40% na białym. Kreska narysowana dwa razy byłaby wyraźnie ciemniejsza.
+const ZOLTY: Kolor = [255, 238, 153];
 
 /** Trzy punkty poziomej kreski na wysokości y. */
 const naKresce = (y: number): Punkt[] => [300, 500, 700].map((x) => ({ x, y }));
@@ -170,14 +170,14 @@ test("dwie zaproszone osoby widzą nawzajem swoje kreski, także w trakcie rysow
     await expect(obecnosc(ja.page).getByRole("listitem")).toHaveText([`${ja.nick} (Ty)`, druga.nick]);
   }
 
-  await wybierzKolor(ola.page, "Czerwony");
+  await wybierzWPanelu(ola.page, "Ołówek", "Czerwony");
   await ola.page.mouse.move(250, 260);
   await ola.page.mouse.down();
   await ola.page.mouse.move(750, 260, { steps: 30 });
   await oczekujKoloru(kuba.page, CZERWONY, naKresce(260)); // Ola nadal trzyma przycisk
   await ola.page.mouse.up();
 
-  await wybierzKolor(kuba.page, "Niebieski");
+  await wybierzWPanelu(kuba.page, "Ołówek", "Niebieski");
   await narysuj(kuba.page, 420);
   for (const { page } of [ola, kuba]) {
     await oczekujKoloru(page, CZERWONY, naKresce(260));
@@ -227,13 +227,13 @@ test("po odświeżeniu, po restarcie serwera i u osoby, która wchodzi później
   const kuba = await zaproszona(browser, ola, miejsce);
   await oczekujPolaczenia(ola.page);
 
-  await wybierzKolor(ola.page, "Czerwony");
+  await wybierzWPanelu(ola.page, "Ołówek", "Czerwony");
   await narysuj(ola.page, 260);
   // Nie na wysokości kropek tła (co 30 px), bo prześwitują przez półprzezroczystą kreskę.
-  await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
+  await wybierzWPanelu(ola.page, "Zakreślacz", "Żółty");
   await narysuj(ola.page, 410);
   await oczekujKoloru(kuba.page, CZERWONY, naKresce(260));
-  await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(410));
+  await oczekujKoloru(kuba.page, ZOLTY, naKresce(410));
   const wzor = await rysunek(ola.page);
 
   await ola.page.reload();
@@ -258,18 +258,18 @@ test("kreska narysowana bez połączenia trafia do innych po jego powrocie, dok�
   const kuba = await zaproszona(browser, ola);
   await oczekujPolaczenia(ola.page);
   await oczekujPolaczenia(kuba.page);
-  await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
+  await wybierzWPanelu(ola.page, "Zakreślacz", "Żółty");
 
   await siec.zerwij();
   await expect(stan(ola.page)).toContainText("Łączę ponownie…");
   await narysuj(ola.page, 260);
-  await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
+  await oczekujKoloru(ola.page, ZOLTY, naKresce(260));
   await oczekujPustki(kuba.page, naKresce(260));
 
   await siec.przywroc();
   await oczekujPolaczenia(ola.page);
-  await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(260));
-  await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
+  await oczekujKoloru(kuba.page, ZOLTY, naKresce(260));
+  await oczekujKoloru(ola.page, ZOLTY, naKresce(260));
   expect(await kreskiNaSerwerze(ola.page, ola.id)).toHaveLength(1);
 });
 
@@ -278,15 +278,15 @@ test("zmiana bez potwierdzenia idzie ponownie z tym samym identyfikatorem i zapi
   const ola = await wlasciciel(browser, {}, async (page) => (siec = await posrednik(page)));
   const kuba = await zaproszona(browser, ola);
   await oczekujPolaczenia(ola.page);
-  await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
+  await wybierzWPanelu(ola.page, "Zakreślacz", "Żółty");
 
   siec.zgubPotwierdzenie();
   await narysuj(ola.page, 260);
   await expect.poll(() => siec.wyslaneListy.length, { message: "wysłane listy zmian" }).toBe(2);
   expect(siec.wyslaneListy[1]).toBe(siec.wyslaneListy[0]);
   await oczekujPolaczenia(ola.page);
-  await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
-  await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(260));
+  await oczekujKoloru(ola.page, ZOLTY, naKresce(260));
+  await oczekujKoloru(kuba.page, ZOLTY, naKresce(260));
   expect(await kreskiNaSerwerze(ola.page, ola.id)).toHaveLength(1);
 });
 
@@ -296,7 +296,7 @@ async function niezapisanaKreskaOli(browser: Browser) {
   const ola = await wlasciciel(browser, {}, async (page) => (siec = await posrednik(page)));
   const kuba = await zaproszona(browser, ola);
   await oczekujPolaczenia(ola.page);
-  await wybierzKolor(ola.page, "Czerwony");
+  await wybierzWPanelu(ola.page, "Ołówek", "Czerwony");
   siec.zerwijRozmowe();
   await expect(stan(ola.page)).toContainText("Łączę ponownie…");
   await narysuj(ola.page, 260);
