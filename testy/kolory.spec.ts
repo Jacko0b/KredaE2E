@@ -171,7 +171,7 @@ test("próbki mają 44×44 px, a wybrana ma pierścień i aria-pressed", async (
 
 const DLUGA_NAZWA = "Plany na przyszły rok, pomysły zespołu i wszystko, co się jeszcze nie zmieściło";
 
-for (const [width, height, gora] of [[390, 844, 72], [820, 1180, 16], [1440, 900, 16]]) {
+for (const [width, height, gora] of [[390, 844, 72], [820, 1180, 72], [1440, 900, 16]]) {
   test(`w oknie ${width}×${height} panel mieści się u góry i nie nachodzi na nagłówek ani pasek`, async ({ page }) => {
     // Długa nazwa daje najszerszy możliwy nagłówek.
     await page.route(/\/api\/tablice\/[^/]+$/, async (route) => {
