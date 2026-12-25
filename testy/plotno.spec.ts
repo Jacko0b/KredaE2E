@@ -187,6 +187,11 @@ test("rysowanie i gumka nie renderują ponownie komponentów Reacta", async ({ p
   await otworzTablice(page);
   expect(await zatwierdzenia(), "licznik renderowań nie działa").toBeGreaterThan(0);
 
+  // Pierwsze działanie raz odświeża ekran, bo włącza przycisk „Cofnij”. Następne nie mają już czego zmienić.
+  await wybierz(page, "Ołówek");
+  await przeciagnij(page, { x: 300, y: 550 }, { x: 700, y: 550 });
+  await expect(page.getByRole("button", { name: "Cofnij", exact: true })).toBeEnabled();
+
   for (const narzedzie of ["Ołówek", "Gumka"] as const) {
     await wybierz(page, narzedzie);
     const przed = await zatwierdzenia();
