@@ -14,9 +14,10 @@ import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import WebSocket from "ws";
 import {
-  CIASTECZKO, HASLO, katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zalogujPrzegladarke,
+  CIASTECZKO, HASLO, katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz,
 } from "./kreda";
 import { policzPiksele } from "./piksele";
+import { wlasciciel, zapytaj, zaproszona } from "./osoby";
 import { przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
 
 sprzatajPoTestach();
@@ -85,55 +86,6 @@ const stan = (page: Page) => obecnosc(page).getByRole("status");
 
 async function oczekujPolaczenia(page: Page) {
   await expect(stan(page)).toContainText("Połączono");
-}
-
-function zapytaj(page: Page, metoda: string, adres: string, tresc?: object) {
-  return page.evaluate(
-    async ({ metoda, adres, tresc }) => {
-      const odp = await fetch(adres, {
-        method: metoda,
-        headers: tresc ? { "Content-Type": "application/json" } : {},
-        body: tresc ? JSON.stringify(tresc) : null,
-      });
-      if (!odp.ok) throw new Error(`${metoda} ${adres}: ${odp.status}`);
-      return odp.status === 204 ? null : odp.json();
-    },
-    { metoda, adres, tresc },
-  );
-}
-
-type Miejsce = { adres?: string; dane?: string };
-
-/** Nowa przeglądarka z zalogowaną osobą. `przygotuj` może ją podsłuchać, zanim otworzy tablicę. */
-async function nowaOsoba(browser: Browser, { adres = SERWER, dane }: Miejsce = {}) {
-  const page = await (await browser.newContext({ baseURL: adres })).newPage();
-  const nick = await zalogujPrzegladarke(page, adres, dane);
-  return { page, nick };
-}
-
-/** Właściciel stoi na nowej tablicy i ma zaproszenie dla pozostałych. */
-async function wlasciciel(browser: Browser, miejsce: Miejsce = {}, przygotuj?: (page: Page) => Promise<unknown>) {
-  const osoba = await nowaOsoba(browser, miejsce);
-  await przygotuj?.(osoba.page);
-  await osoba.page.goto("/");
-  await osoba.page.getByRole("button", { name: "Nowa tablica" }).click();
-  await osoba.page.waitForURL(/\/tablica\/[0-9a-f-]{36}$/);
-  const id = osoba.page.url().split("/").pop()!;
-  const { klucz } = await zapytaj(osoba.page, "POST", `/api/tablice/${id}/zaproszenia`, { osoby: 10 });
-  return { ...osoba, id, klucz: klucz as string };
-}
-
-async function zaproszona(
-  browser: Browser,
-  { id, klucz }: { id: string; klucz: string },
-  miejsce: Miejsce = {},
-  przygotuj?: (page: Page) => Promise<unknown>,
-) {
-  const osoba = await nowaOsoba(browser, miejsce);
-  await przygotuj?.(osoba.page);
-  await zapytaj(osoba.page, "POST", "/api/dolaczenie", { klucz });
-  await osoba.page.goto(`/tablica/${id}`);
-  return osoba;
 }
 
 /** Identyfikatory kresek, które serwer ma w okolicy rysunku, odczytane tak, jak czyta je nowa karta. */

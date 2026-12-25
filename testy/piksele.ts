@@ -19,9 +19,14 @@ type Piksele = { width: number; height: number; data: Uint8ClampedArray };
 
 /**
  * Wynik funkcji `licz` dla pikseli fragmentu okna. `licz` działa w przeglądarce, więc nie widzi zmiennych testu:
- * przesłanie wszystkich pikseli do testu trwałoby kilka razy dłużej niż samo liczenie.
+ * przesłanie wszystkich pikseli do testu trwałoby kilka razy dłużej niż samo liczenie. To, czego potrzebuje, dostaje w `dane`.
  */
-export async function policzPiksele<Wynik>(page: Page, wycinek: Wycinek, licz: (obraz: Piksele) => Wynik) {
+export async function policzPiksele<Wynik, Dane = undefined>(
+  page: Page,
+  wycinek: Wycinek,
+  licz: (obraz: Piksele, dane: Dane) => Wynik,
+  dane?: Dane,
+) {
   // Panel „Obecność” leży nad tablicą, a jego tekst wyglądałby przy szukaniu farby jak kreska.
   const obecnosc = page.getByRole("region", { name: "Obecność" });
   const zrzut = await page.screenshot({ clip: wycinek, mask: [obecnosc], maskColor: "white" });
@@ -32,7 +37,7 @@ export async function policzPiksele<Wynik>(page: Page, wycinek: Wycinek, licz: (
     plotno.drawImage(bitmapa, 0, 0);
     return plotno.getImageData(0, 0, bitmapa.width, bitmapa.height);
   }, zrzut.toString("base64"));
-  const wynik = await obraz.evaluate(licz);
+  const wynik = await obraz.evaluate(licz as (obraz: Piksele, dane: unknown) => Wynik, dane as unknown);
   await obraz.dispose(); // inaczej strona trzymałaby w pamięci każdy odczytany obraz
   return wynik;
 }
