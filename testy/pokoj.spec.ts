@@ -433,7 +433,7 @@ test("błędne, zbyt duże i zbyt częste wiadomości kończą się błędem lub
     "to nie JSON": ["{"],
     "nieznany typ": [{ typ: "nieznany" }],
     "zły kolor": [zmiana(dodaj({ ...kreska(TU), kolor: "czarny" }))],
-    "usunięcie nieistniejącego": [zmiana({ operacja: "usun", id: randomUUID() })],
+    "zmiana nieistniejącego": [zmiana({ operacja: "zmien", element: kreska(TU) })],
     "ponad 64 KB": [{ typ: "kursor", x: 0, y: 0, smiec: "a".repeat(70_000) }],
     "500 wiadomości naraz": Array.from({ length: 500 }, () => ({ typ: "kursor", x: 0, y: 0 })),
   };
