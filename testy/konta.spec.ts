@@ -3,13 +3,13 @@
  * Prawa do adresów HTTP sprawdza KredaServer/cmd/kreda/dostep_test.go.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
-  CIASTECZKO, HASLO, katalogTymczasowy, komenda, logowanie, nowaOsoba, nowyNick, SERWER, sesja, sprzatajPoTestach, status,
-  uruchom, utworzTablice, widacTablice, zalogujPrzegladarke,
-} from "./kreda";
+  CIASTECZKO, HASLO, komenda, logowanie, nowaOsoba, nowaTablica, nowyNick, sesja, status, utworzTablice, widacTablice,
+  zalogujPrzegladarke,
+} from "./konta";
+import { bajtyBazy, katalogTymczasowy, SERWER, sprzatajPoTestach, uruchom } from "./serwer";
 
 sprzatajPoTestach();
 
@@ -125,7 +125,7 @@ test("hasła, klucze sesji i ich skróty nie trafiają do dziennika, odpowiedzi 
   for (const sekret of tajne) {
     expect(wypisane.join("\n"), `ujawnione: ${sekret}`).not.toContain(sekret);
   }
-  const baza = Buffer.concat(readdirSync(dane).filter((p) => p.startsWith("kreda.db")).map((p) => readFileSync(join(dane, p))));
+  const baza = bajtyBazy(dane);
   for (const sekret of [HASLO, noweHaslo, klucz]) {
     expect(baza.includes(sekret), `w bazie jawnie: ${sekret}`).toBe(false);
   }
@@ -166,10 +166,7 @@ test("logowanie, nowa tablica, odświeżenie, powrót z listy i wylogowanie w pr
 
 test("po wygaśnięciu sesji klient pokazuje logowanie, a potem wraca na tę samą tablicę", async ({ page }) => {
   const nick = await zalogujPrzegladarke(page);
-  await page.goto("/");
-  await page.getByRole("button", { name: "Nowa tablica" }).click();
-  await page.waitForURL(/\/tablica\//);
-  const adres = page.url();
+  const adres = await nowaTablica(page);
   await widacTablice(page, adres);
 
   await page.context().clearCookies();

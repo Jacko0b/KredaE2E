@@ -1,0 +1,102 @@
+/**
+ * Wspólne dla testów, które działają jako zalogowana osoba: zakładanie kont komendą, logowanie przez API
+ * i w przeglądarce oraz tworzenie i otwieranie tablic.
+ */
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
+import { KORZEN, SERWER } from "./serwer";
+
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Konta. Komendy wykonuje ten sam program, który bramka uruchomiła, a dostają tylko folder danych.
+export const HASLO = "Zielona-tablica-7319";
+export const CIASTECZKO = "__Host-kreda";
+
+export const nowyNick = () => `os${randomUUID().slice(0, 8)}`;
+
+export function komenda(polecenie: "konto" | "haslo", nick: string, haslo: string, dane = process.env.KREDA_DANE): string {
+  const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
+  const wynik = spawnSync(program, [polecenie, nick], {
+    input: `${haslo}\n`,
+    env: { PATH: process.env.PATH, KREDA_DANE: dane },
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  const wypisane = `${wynik.stdout}${wynik.stderr}`;
+  expect(wynik.status, `kreda ${polecenie}: ${wypisane}`).toBe(0);
+  return wypisane;
+}
+
+export function logowanie(adres: string, nick: string, haslo: string, origin = adres): Promise<Response> {
+  return fetch(`${adres}/api/logowanie`, {
+    method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ nick, haslo }),
+  });
+}
+
+// Loguje i zwraca zawartość nagłówka Cookie dla kolejnych żądań.
+export async function sesja(adres: string, nick: string, haslo = HASLO, origin = adres): Promise<string> {
+  const odp = await logowanie(adres, nick, haslo, origin);
+  expect(odp.ok, `logowanie: ${odp.status}`).toBe(true);
+  const ciasteczko = odp.headers.getSetCookie().find((c) => c.startsWith(`${CIASTECZKO}=`));
+  expect(ciasteczko, `ciasteczko ${CIASTECZKO}`).toBeDefined();
+  return ciasteczko!.split(";")[0];
+}
+
+export async function nowaOsoba(adres: string, { dane = process.env.KREDA_DANE, origin = adres } = {}) {
+  const nick = nowyNick();
+  komenda("konto", nick, HASLO, dane);
+  return { nick, cookie: await sesja(adres, nick, HASLO, origin) };
+}
+
+/**
+ * Zakłada konto komendą i loguje przeglądarkę. Strona /zdrowie ma ten sam adres co aplikacja, ale jej nie
+ * uruchamia, więc test sam decyduje, który ekran otworzy jako zalogowana osoba.
+ */
+export async function zalogujPrzegladarke(page: Page, adres = SERWER): Promise<string> {
+  const nick = nowyNick();
+  komenda("konto", nick, HASLO);
+  await page.goto(`${adres}/zdrowie`);
+  const zalogowano = await page.evaluate(
+    async (dane) =>
+      (await fetch("/api/logowanie", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(dane),
+      })).ok,
+    { nick, haslo: HASLO },
+  );
+  expect(zalogowano, "logowanie w przeglądarce").toBe(true);
+  return nick;
+}
+
+export async function utworzTablice(adres: string, cookie: string, origin = adres): Promise<string> {
+  const odp = await fetch(`${adres}/api/tablice`, { method: "POST", headers: { Origin: origin, Cookie: cookie } });
+  expect(odp.status).toBe(200);
+  const id: unknown = await odp.json();
+  expect(id).toEqual(expect.stringMatching(UUID));
+  return id as string;
+}
+
+export async function status(adres: string, id: string, cookie: string): Promise<number> {
+  return (await fetch(`${adres}/api/tablice/${id}`, { headers: { Cookie: cookie } })).status;
+}
+
+// Przeglądarka stoi na nowej tablicy pod tym adresem i może na niej rysować.
+export async function widacTablice(page: Page, adres: string) {
+  await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
+  await expect(page.getByText("Tablica bez nazwy")).toBeVisible();
+  await expect(page).toHaveURL(adres);
+}
+
+// Zalogowana osoba tworzy tablicę przyciskiem na liście. Zwraca adres, pod którym przeglądarka na niej stoi.
+export async function nowaTablica(page: Page): Promise<string> {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Nowa tablica" }).click();
+  await page.waitForURL(/\/tablica\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
+  return page.url();
+}
