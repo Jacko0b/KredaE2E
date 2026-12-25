@@ -296,15 +296,15 @@ test.describe("utrata łącza", () => {
     const kuba = await zaproszona(browser, ola);
     await oczekujPolaczenia(ola.page);
     await oczekujPolaczenia(kuba.page);
-    await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
-    await wybierzKolor(kuba.page, "Niebieski");
+    await wybierzWPanelu(ola.page, "Zakreślacz", "Żółty");
+    await wybierzWPanelu(kuba.page, "Ołówek", "Niebieski");
 
     await siec.utnij();
     await expect(stan(ola.page)).toContainText("Łączę ponownie…", { timeout: najpozniej });
     await expect(stan(ola.page)).not.toContainText("Połączono");
     await narysuj(ola.page, 260);
     await narysuj(kuba.page, 410);
-    await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
+    await oczekujKoloru(ola.page, ZOLTY, naKresce(260));
     await oczekujKoloru(kuba.page, NIEBIESKI, naKresce(410));
     await oczekujPustki(kuba.page, naKresce(260));
     await oczekujPustki(ola.page, naKresce(410));
@@ -312,7 +312,7 @@ test.describe("utrata łącza", () => {
     await siec.przywroc();
     await oczekujPolaczenia(ola.page);
     for (const { page } of [ola, kuba]) {
-      await oczekujKoloru(page, FIOLETOWY, naKresce(260));
+      await oczekujKoloru(page, ZOLTY, naKresce(260));
       await oczekujKoloru(page, NIEBIESKI, naKresce(410));
     }
     await expect.poll(() => kreskiNaSerwerze(kuba.page, ola.id)).toHaveLength(2);
