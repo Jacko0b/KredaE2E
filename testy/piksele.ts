@@ -22,7 +22,9 @@ type Piksele = { width: number; height: number; data: Uint8ClampedArray };
  * przesłanie wszystkich pikseli do testu trwałoby kilka razy dłużej niż samo liczenie.
  */
 export async function policzPiksele<Wynik>(page: Page, wycinek: Wycinek, licz: (obraz: Piksele) => Wynik) {
-  const zrzut = await page.screenshot({ clip: wycinek });
+  // Panel „Obecność” leży nad tablicą, a jego tekst wyglądałby przy szukaniu farby jak kreska.
+  const obecnosc = page.getByRole("region", { name: "Obecność" });
+  const zrzut = await page.screenshot({ clip: wycinek, mask: [obecnosc], maskColor: "white" });
   const obraz = await page.evaluateHandle(async (dane): Promise<Piksele> => {
     const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
     const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));

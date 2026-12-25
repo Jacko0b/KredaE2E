@@ -56,9 +56,9 @@ export async function nowaOsoba(adres: string, { dane = process.env.KREDA_DANE, 
  * Zakłada konto komendą i loguje przeglądarkę. Strona /zdrowie ma ten sam adres co aplikacja, ale jej nie
  * uruchamia, więc test sam decyduje, który ekran otworzy jako zalogowana osoba.
  */
-export async function zalogujPrzegladarke(page: Page, adres = SERWER): Promise<string> {
+export async function zalogujPrzegladarke(page: Page, adres = SERWER, dane = process.env.KREDA_DANE): Promise<string> {
   const nick = nowyNick();
-  komenda("konto", nick, HASLO);
+  komenda("konto", nick, HASLO, dane);
   await page.goto(`${adres}/zdrowie`);
   const zalogowano = await page.evaluate(
     async (dane) =>

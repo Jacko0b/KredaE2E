@@ -1,0 +1,448 @@
+/**
+ * KRE-015: wspólne rysowanie w dwóch przeglądarkach, sprawdzane po pikselach: na żywo, po powrocie, bez połączenia
+ * i po usunięciu z tablicy, a także to, że niezapisane zmiany wysyła tylko osoba, która je narysowała. Obie przeglądarki mają to samo okno i widok, więc ten sam punkt ekranu to ten sam punkt tablicy.
+ *
+ * Z projektu ekranu test zakłada: obszar o nazwie „Obecność” z rolą status („Połączono”, „Łączę ponownie…”) i listą
+ * osób (ja pierwsza, jako „nick (Ty)”) oraz ekran „Nie masz już dostępu do tej tablicy” z przyciskiem lub linkiem
+ * „Moje tablice”. Nowych data-testid nie trzeba.
+ *
+ * Zerwanie sieci udaje pośrednik WebSocketu w przeglądarce (routeWebSocket) razem z trybem offline.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
+import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import WebSocket from "ws";
+import { CIASTECZKO, HASLO, nowaTablica, zalogujPrzegladarke } from "./konta";
+import { policzPiksele } from "./piksele";
+import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz } from "./serwer";
+import { przeciagnij, type Punkt, wybierz, wybierzKolor } from "./tablica";
+
+sprzatajPoTestach();
+
+// Każde konto liczy celowo powolny skrót hasła, a w jednym teście działają nawet trzy przeglądarki.
+test.describe.configure({ timeout: 90_000 });
+test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
+
+const STRONA = join(KORZEN, "KredaE2E/.wyniki/kreda/strona");
+
+type Kolor = [number, number, number];
+const CZERWONY: Kolor = [255, 0, 0];
+const NIEBIESKI: Kolor = [0, 0, 255];
+// Fioletowy o kryciu 20% na białym. Kreska narysowana dwa razy byłaby wyraźnie ciemniejsza.
+const FIOLETOWY: Kolor = [230, 204, 230];
+
+/** Trzy punkty poziomej kreski na wysokości y. */
+const naKresce = (y: number): Punkt[] => [300, 500, 700].map((x) => ({ x, y }));
+const narysuj = (page: Page, y: number) => przeciagnij(page, { x: 250, y }, { x: 750, y });
+
+const pikselW = (page: Page, { x, y }: Punkt) =>
+  policzPiksele(page, { x, y, width: 1, height: 1 }, ({ data }) => [...data.slice(0, 3)]);
+
+async function oczekujKoloru(page: Page, kolor: Kolor, punkty: Punkt[]) {
+  for (const punkt of punkty) {
+    await expect
+      .poll(async () => Math.max(...(await pikselW(page, punkt)).map((c, i) => Math.abs(c - kolor[i]))), {
+        message: `kolor ${kolor} w ${punkt.x},${punkt.y}`,
+      })
+      .toBeLessThan(12);
+  }
+}
+
+// Blade kropki tła nie są kreską.
+async function oczekujPustki(page: Page, punkty: Punkt[]) {
+  for (const punkt of punkty) {
+    await expect
+      .poll(async () => Math.min(...(await pikselW(page, punkt))), { message: `pusto w ${punkt.x},${punkt.y}` })
+      .toBeGreaterThan(200);
+  }
+}
+
+/**
+ * Piksele środka tablicy, na którym rysują testy, bez paneli. Z przeglądarki idą jako tekst, znak na liczbę, bo tablica
+ * setek tysięcy liczb szłaby kilka sekund.
+ */
+async function rysunek(page: Page): Promise<Buffer> {
+  const srodek = { x: 200, y: 200, width: 600, height: 320 };
+  const tekst = await policzPiksele(page, srodek, ({ data }) =>
+    Array.from(data, (liczba) => String.fromCharCode(liczba)).join(""),
+  );
+  return Buffer.from(tekst, "latin1");
+}
+
+async function oczekujTegoSamego(page: Page, wzor: Buffer) {
+  await expect
+    .poll(async () => {
+      const teraz = await rysunek(page);
+      return wzor.filter((wartosc, i) => Math.abs(wartosc - teraz[i]) > 64).length;
+    }, { message: "różniące się piksele" })
+    .toBeLessThan(10);
+}
+
+const obecnosc = (page: Page) => page.getByRole("region", { name: "Obecność" });
+const stan = (page: Page) => obecnosc(page).getByRole("status");
+
+async function oczekujPolaczenia(page: Page) {
+  await expect(stan(page)).toContainText("Połączono");
+}
+
+function zapytaj(page: Page, metoda: string, adres: string, tresc?: object) {
+  return page.evaluate(
+    async ({ metoda, adres, tresc }) => {
+      const odp = await fetch(adres, {
+        method: metoda,
+        headers: tresc ? { "Content-Type": "application/json" } : {},
+        body: tresc ? JSON.stringify(tresc) : null,
+      });
+      if (!odp.ok) throw new Error(`${metoda} ${adres}: ${odp.status}`);
+      return odp.status === 204 ? null : odp.json();
+    },
+    { metoda, adres, tresc },
+  );
+}
+
+type Miejsce = { adres?: string; dane?: string };
+
+/** Nowa przeglądarka z zalogowaną osobą. `przygotuj` może ją podsłuchać, zanim otworzy tablicę. */
+async function nowaOsoba(browser: Browser, { adres = SERWER, dane }: Miejsce = {}) {
+  const page = await (await browser.newContext({ baseURL: adres })).newPage();
+  const nick = await zalogujPrzegladarke(page, adres, dane);
+  return { page, nick };
+}
+
+/** Właściciel stoi na nowej tablicy i ma zaproszenie dla pozostałych. */
+async function wlasciciel(browser: Browser, miejsce: Miejsce = {}, przygotuj?: (page: Page) => Promise<unknown>) {
+  const osoba = await nowaOsoba(browser, miejsce);
+  await przygotuj?.(osoba.page);
+  const id = (await nowaTablica(osoba.page)).split("/").pop()!;
+  const { klucz } = await zapytaj(osoba.page, "POST", `/api/tablice/${id}/zaproszenia`, { osoby: 10 });
+  return { ...osoba, id, klucz: klucz as string };
+}
+
+async function zaproszona(
+  browser: Browser,
+  { id, klucz }: { id: string; klucz: string },
+  miejsce: Miejsce = {},
+  przygotuj?: (page: Page) => Promise<unknown>,
+) {
+  const osoba = await nowaOsoba(browser, miejsce);
+  await przygotuj?.(osoba.page);
+  await zapytaj(osoba.page, "POST", "/api/dolaczenie", { klucz });
+  await osoba.page.goto(`/tablica/${id}`);
+  return osoba;
+}
+
+/** Identyfikatory kresek, które serwer ma w okolicy rysunku, odczytane tak, jak czyta je nowa karta. */
+async function kreskiNaSerwerze(page: Page, id: string): Promise<string[]> {
+  const ciasteczko = (await page.context().cookies()).find((c) => c.name === CIASTECZKO)!;
+  const ws = new WebSocket(`${SERWER.replace("http", "ws")}/api/tablice/${id}/ws`, {
+    headers: { Origin: SERWER, Cookie: `${CIASTECZKO}=${ciasteczko.value}` },
+  });
+  const kawalki = [0, 1].flatMap((x) => [0, 1].map((y) => ({ x, y, wersja: 0 })));
+  const kreski = new Set<string>();
+  let zostalo = kawalki.length;
+  await new Promise<void>((gotowe, blad) => {
+    ws.on("error", blad);
+    ws.on("open", () => ws.send(JSON.stringify({ typ: "kawalki", kawalki })));
+    ws.on("message", (dane) => {
+      const wiadomosc = JSON.parse(dane.toString());
+      if (wiadomosc.typ !== "kawalek") return;
+      for (const element of wiadomosc.elementy ?? []) kreski.add(element.id);
+      if (!wiadomosc.dalej && --zostalo === 0) gotowe();
+    });
+  });
+  ws.close();
+  return [...kreski];
+}
+
+/**
+ * Pośrednik WebSocketu tej strony. `zerwij` odcina sieć aż do `przywroc`, a `zerwijRozmowe` tylko WebSocket, więc zwykłe
+ * żądania działają. Nowe połączenia czekają wtedy bez odpowiedzi. `zgubPotwierdzenie` zrywa połączenie w chwili, gdy serwer
+ * potwierdza zmianę, więc przeglądarka nie dowiaduje się, że została zapisana.
+ */
+async function posrednik(page: Page) {
+  const otwarte = new Set<{ strona: WebSocketRoute; serwer: WebSocketRoute }>();
+  const czekajace = new Set<WebSocketRoute>();
+  const wyslaneListy: string[] = [];
+  let zamknietePrzezStrone = 0;
+  let odciete = false;
+  let gubic = false;
+
+  const rozlacz = () => {
+    for (const { strona, serwer } of otwarte) {
+      void serwer.close();
+      void strona.close({ code: 1001 });
+    }
+    otwarte.clear();
+  };
+
+  await page.routeWebSocket(/\/api\/tablice\/[^/]+\/ws$/, (strona) => {
+    if (odciete) return void czekajace.add(strona);
+    const serwer = strona.connectToServer();
+    const polaczenie = { strona, serwer };
+    otwarte.add(polaczenie);
+    strona.onClose(() => {
+      if (!otwarte.delete(polaczenie)) return; // zerwał je pośrednik
+      zamknietePrzezStrone++;
+      void serwer.close();
+    });
+    strona.onMessage((dane) => {
+      const wiadomosc = JSON.parse(dane.toString());
+      if (wiadomosc.typ === "zmiana") wyslaneListy.push(wiadomosc.id);
+      serwer.send(dane);
+    });
+    serwer.onMessage((dane) => {
+      if (gubic && JSON.parse(dane.toString()).typ === "potwierdzenie") {
+        gubic = false;
+        rozlacz();
+      } else {
+        strona.send(dane);
+      }
+    });
+  });
+
+  const zerwijRozmowe = () => {
+    odciete = true;
+    rozlacz();
+  };
+
+  return {
+    wyslaneListy,
+    zamknietePrzezStrone: () => zamknietePrzezStrone,
+    zerwijRozmowe,
+    async zerwij() {
+      await page.context().setOffline(true);
+      zerwijRozmowe();
+    },
+    async przywroc() {
+      odciete = false;
+      await page.context().setOffline(false);
+      for (const strona of czekajace) void strona.close({ code: 1001 });
+      czekajace.clear();
+    },
+    zgubPotwierdzenie() {
+      gubic = true;
+    },
+  };
+}
+
+test("dwie zaproszone osoby widzą nawzajem swoje kreski, także w trakcie rysowania, i gumkę", async ({ browser }) => {
+  const ola = await wlasciciel(browser);
+  const kuba = await zaproszona(browser, ola);
+
+  for (const [ja, druga] of [[ola, kuba], [kuba, ola]]) {
+    await oczekujPolaczenia(ja.page);
+    await expect(obecnosc(ja.page).getByRole("listitem")).toHaveText([`${ja.nick} (Ty)`, druga.nick]);
+  }
+
+  await wybierzKolor(ola.page, "Czerwony");
+  await ola.page.mouse.move(250, 260);
+  await ola.page.mouse.down();
+  await ola.page.mouse.move(750, 260, { steps: 30 });
+  await oczekujKoloru(kuba.page, CZERWONY, naKresce(260)); // Ola nadal trzyma przycisk
+  await ola.page.mouse.up();
+
+  await wybierzKolor(kuba.page, "Niebieski");
+  await narysuj(kuba.page, 420);
+  for (const { page } of [ola, kuba]) {
+    await oczekujKoloru(page, CZERWONY, naKresce(260));
+    await oczekujKoloru(page, NIEBIESKI, naKresce(420));
+  }
+
+  await wybierz(kuba.page, "Gumka");
+  await przeciagnij(kuba.page, { x: 400, y: 230 }, { x: 400, y: 290 });
+  for (const { page } of [ola, kuba]) {
+    await oczekujPustki(page, naKresce(260));
+    await oczekujKoloru(page, NIEBIESKI, naKresce(420));
+  }
+});
+
+test("przeglądarka prosi o widoczne kawałki z jednym rzędem zapasu, także po przesunięciu", async ({ browser }) => {
+  const prosby: { x: number; y: number }[][] = [];
+  const { page } = await wlasciciel(browser, {}, async (page) => {
+    page.on("websocket", (ws) =>
+      ws.on("framesent", ({ payload }) => {
+        const wiadomosc = JSON.parse(payload.toString());
+        if (wiadomosc.typ === "kawalki") prosby.push(wiadomosc.kawalki);
+      }),
+    );
+  });
+  const ostatnia = () => (prosby.at(-1) ?? []).map(({ x, y }) => `${x},${y}`);
+
+  // Okno 1280×720 przy 100% widzi kawałki (0,0) i (1,0).
+  const zZapasem = [-1, 0, 1, 2].flatMap((x) => [-1, 0, 1].map((y) => `${x},${y}`));
+  await expect.poll(() => ostatnia().sort()).toEqual(zZapasem.sort());
+  expect(ostatnia().slice(0, 2).sort(), "widoczne na początku listy").toEqual(["0,0", "1,0"]);
+
+  await wybierz(page, "Łapka");
+  await przeciagnij(page, { x: 1000, y: 400 }, { x: 100, y: 400 });
+  await przeciagnij(page, { x: 1000, y: 400 }, { x: 100, y: 400 });
+  // Lewa krawędź ekranu to teraz x=1800, czyli widać kawałki 1–3.
+  await expect.poll(ostatnia).toEqual(expect.arrayContaining(["0,0", "3,0", "4,0"]));
+});
+
+test("po odświeżeniu, po restarcie serwera i u osoby, która wchodzi później, rysunek jest taki sam", async ({
+  browser,
+}) => {
+  // Własny serwer na osobnych danych, bo test go zatrzymuje.
+  const dane = join(katalogTymczasowy(), "dane");
+  const serwer = await uruchom({ dane, strona: STRONA });
+  const miejsce = { adres: serwer.adres, dane };
+  const ola = await wlasciciel(browser, miejsce);
+  const kuba = await zaproszona(browser, ola, miejsce);
+  await oczekujPolaczenia(ola.page);
+
+  await wybierzKolor(ola.page, "Czerwony");
+  await narysuj(ola.page, 260);
+  // Nie na wysokości kropek tła (co 30 px), bo prześwitują przez półprzezroczystą kreskę.
+  await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
+  await narysuj(ola.page, 410);
+  await oczekujKoloru(kuba.page, CZERWONY, naKresce(260));
+  await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(410));
+  const wzor = await rysunek(ola.page);
+
+  await ola.page.reload();
+  await oczekujTegoSamego(ola.page, wzor);
+
+  await zakoncz(serwer.proces, "SIGTERM");
+  await expect(stan(ola.page)).toContainText("Łączę ponownie…");
+  await oczekujTegoSamego(ola.page, wzor); // rysunek nie znika bez serwera
+  await uruchom({ dane, strona: STRONA, port: serwer.port });
+  await oczekujPolaczenia(ola.page);
+  await oczekujPolaczenia(kuba.page);
+  await oczekujTegoSamego(ola.page, wzor);
+  await oczekujTegoSamego(kuba.page, wzor);
+
+  const pozniej = await zaproszona(browser, ola, miejsce);
+  await oczekujTegoSamego(pozniej.page, wzor);
+});
+
+test("kreska narysowana bez połączenia trafia do innych po jego powrocie, dokładnie raz", async ({ browser }) => {
+  let siec!: Awaited<ReturnType<typeof posrednik>>;
+  const ola = await wlasciciel(browser, {}, async (page) => (siec = await posrednik(page)));
+  const kuba = await zaproszona(browser, ola);
+  await oczekujPolaczenia(ola.page);
+  await oczekujPolaczenia(kuba.page);
+  await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
+
+  await siec.zerwij();
+  await expect(stan(ola.page)).toContainText("Łączę ponownie…");
+  await narysuj(ola.page, 260);
+  await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
+  await oczekujPustki(kuba.page, naKresce(260));
+
+  await siec.przywroc();
+  await oczekujPolaczenia(ola.page);
+  await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(260));
+  await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
+  expect(await kreskiNaSerwerze(ola.page, ola.id)).toHaveLength(1);
+});
+
+test("zmiana bez potwierdzenia idzie ponownie z tym samym identyfikatorem i zapisuje się raz", async ({ browser }) => {
+  let siec!: Awaited<ReturnType<typeof posrednik>>;
+  const ola = await wlasciciel(browser, {}, async (page) => (siec = await posrednik(page)));
+  const kuba = await zaproszona(browser, ola);
+  await oczekujPolaczenia(ola.page);
+  await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
+
+  siec.zgubPotwierdzenie();
+  await narysuj(ola.page, 260);
+  await expect.poll(() => siec.wyslaneListy.length, { message: "wysłane listy zmian" }).toBe(2);
+  expect(siec.wyslaneListy[1]).toBe(siec.wyslaneListy[0]);
+  await oczekujPolaczenia(ola.page);
+  await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
+  await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(260));
+  expect(await kreskiNaSerwerze(ola.page, ola.id)).toHaveLength(1);
+});
+
+/** Ola zostawia na swojej tablicy kreskę, której serwer nie zna, a w jej przeglądarce loguje się potem Kuba. */
+async function niezapisanaKreskaOli(browser: Browser) {
+  let siec!: Awaited<ReturnType<typeof posrednik>>;
+  const ola = await wlasciciel(browser, {}, async (page) => (siec = await posrednik(page)));
+  const kuba = await zaproszona(browser, ola);
+  await oczekujPolaczenia(ola.page);
+  await wybierzKolor(ola.page, "Czerwony");
+  siec.zerwijRozmowe();
+  await expect(stan(ola.page)).toContainText("Łączę ponownie…");
+  await narysuj(ola.page, 260);
+  await oczekujKoloru(ola.page, CZERWONY, naKresce(260));
+  return { ola, kuba, siec };
+}
+
+/** Na liście tablic wylogowuje obecną osobę i loguje inną. */
+async function zmienKonto(page: Page, nick: string) {
+  await page.getByRole("button", { name: "Wyloguj" }).click();
+  await page.getByLabel("Nick").fill(nick);
+  await page.getByLabel("Hasło").fill(HASLO);
+  await page.getByRole("button", { name: "Zaloguj" }).click();
+  await expect(page.getByRole("button", { name: "Wyloguj" })).toBeVisible();
+}
+
+test("po zmianie konta w tej samej karcie niezapisana kreska poprzedniej osoby nie trafia na serwer", async ({ browser }) => {
+  const { ola, kuba, siec } = await niezapisanaKreskaOli(browser);
+  await ola.page.getByRole("link", { name: "Moje tablice" }).click();
+  await zmienKonto(ola.page, kuba.nick);
+
+  await siec.przywroc();
+
+  await expect.poll(siec.zamknietePrzezStrone, { message: "koniec rozmowy w tle", timeout: 30_000 }).toBe(1);
+  expect(siec.wyslaneListy).toEqual([]);
+  expect(await kreskiNaSerwerze(kuba.page, ola.id)).toEqual([]);
+});
+
+test("po zmianie konta w drugiej karcie otwarta tablica mówi o tym i nie wysyła zmian poprzedniej osoby", async ({
+  browser,
+}) => {
+  const { ola, kuba, siec } = await niezapisanaKreskaOli(browser);
+  const drugaKarta = await ola.page.context().newPage();
+  await drugaKarta.goto("/");
+  await zmienKonto(drugaKarta, kuba.nick);
+
+  await siec.przywroc();
+
+  await expect(ola.page.getByRole("heading", { name: "W tej przeglądarce zalogowano inne konto" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(ola.page.getByRole("alert")).toContainText("Ostatnie zmiany nie zostały zapisane.");
+  await expect(ola.page.locator("canvas")).toHaveCount(0);
+  expect(siec.wyslaneListy).toEqual([]);
+  expect(await kreskiNaSerwerze(kuba.page, ola.id)).toEqual([]);
+  await ola.page.getByRole("link", { name: "Moje tablice" }).click();
+  await expect(ola.page.getByRole("button", { name: "Wyloguj" })).toBeVisible();
+});
+
+test("osoba usunięta z tablicy widzi komunikat i nie dostaje nowych zmian", async ({ browser }) => {
+  const ola = await wlasciciel(browser);
+  let odebrane = 0;
+  const kuba = await zaproszona(browser, ola, {}, async (page) => {
+    page.on("websocket", (ws) => ws.on("framereceived", () => odebrane++));
+  });
+  await oczekujPolaczenia(kuba.page);
+
+  const czlonkowie: { id: number; nick: string }[] = await zapytaj(ola.page, "GET", `/api/tablice/${ola.id}/czlonkowie`);
+  const { id: konto } = czlonkowie.find(({ nick }) => nick === kuba.nick)!;
+  await zapytaj(ola.page, "DELETE", `/api/tablice/${ola.id}/czlonkowie/${konto}`);
+
+  await expect(kuba.page.getByRole("alert")).toContainText("Właściciel mógł usunąć Cię z tablicy");
+  await expect(kuba.page.getByRole("heading", { name: "Nie masz już dostępu do tej tablicy" })).toBeVisible();
+  await expect(kuba.page.locator("canvas")).toHaveCount(0);
+  const przed = odebrane;
+
+  await wybierz(ola.page, "Ołówek");
+  await narysuj(ola.page, 260);
+  await expect.poll(() => kreskiNaSerwerze(ola.page, ola.id)).toHaveLength(1);
+  expect(odebrane, "wiadomości po usunięciu").toBe(przed);
+  await expect(kuba.page.getByRole("button", { name: "Moje tablice" }).or(
+    kuba.page.getByRole("link", { name: "Moje tablice" }),
+  )).toBeVisible();
+});
+
+test("w kliencie nie ma SignalR, a kod strony po kompresji ma najwyżej 150 KB", () => {
+  const paczki = readFileSync(join(KORZEN, "KredaClient/package-lock.json"), "utf8");
+  expect(paczki).not.toMatch(/signalr/i);
+
+  const pliki = readdirSync(STRONA, { recursive: true, encoding: "utf8" }).filter((p) => /\.(js|css|html)$/.test(p));
+  expect(pliki.some((p) => p.endsWith(".js")), "zbudowana strona").toBe(true);
+  const rozmiar = pliki.reduce((suma, plik) => suma + gzipSync(readFileSync(join(STRONA, plik))).length, 0);
+  expect(rozmiar).toBeLessThanOrEqual(150 * 1024);
+});
