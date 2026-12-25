@@ -14,7 +14,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Browser, expect, type Page, type Request, test } from "@playwright/test";
-import { HASLO, nowyNick, SERWER, sprzatajPoTestach, widacTablice, zalogujPrzegladarke } from "./kreda";
+import { HASLO, komenda, nowyNick, SERWER, sprzatajPoTestach, widacTablice, zalogujPrzegladarke } from "./kreda";
 
 sprzatajPoTestach();
 
@@ -304,4 +304,77 @@ test("usunięta osoba od razu nie widzi tablicy, a właściciela nie da się usu
   const siebie = await zapytajJako(page, "DELETE", `/api/tablice/${id}/czlonkowie/${idKonta(wlasciciel.nick)}`);
   expect([400, 403, 404, 409], `usunięcie właściciela: ${siebie.status}`).toContain(siebie.status);
   expect((await zapytajJako(page, "GET", `/api/tablice/${id}`)).status, "właściciel nadal ma tablicę").toBe(200);
+});
+
+test("„Nie mam konta” na logowaniu z zaproszenia wraca do zakładania konta", async ({ page, browser }) => {
+  await wlascicielNaTablicy(page);
+  const { link } = await utworzLink(page);
+  const gosc = await nowyGosc(browser);
+  await gosc.setViewportSize({ width: 390, height: 844 });
+  const zaloguj = gosc.getByRole("button", { name: /^(Zaloguj się|Logowanie…)$/ });
+  const nieMamKonta = gosc.getByRole("button", { name: "Nie mam konta" });
+
+  await gosc.goto(link);
+  await gosc.getByRole("button", { name: "Mam już konto" }).click();
+  await expect(nieMamKonta).toBeVisible();
+  const gorny = (await zaloguj.boundingBox())!;
+  const dolny = (await nieMamKonta.boundingBox())!;
+  expect(dolny.y - (gorny.y + gorny.height), "odstęp pod „Zaloguj się”").toBeCloseTo(8, 0);
+  expect(dolny.width, "szerokość jak „Zaloguj się”").toBeCloseTo(gorny.width, 0);
+  expect([gorny.height, dolny.height], "wysokość obu przycisków").toEqual([48, 48]);
+
+  // Odpowiedź na logowanie czeka, aż test obejrzy zablokowane przyciski.
+  let pusc = () => {};
+  const wstrzymane = new Promise<void>((gotowe) => (pusc = gotowe));
+  await gosc.route("**/api/logowanie", async (trasa) => {
+    await wstrzymane;
+    await trasa.continue();
+  });
+  await gosc.getByLabel("Nick").fill(nowyNick());
+  await gosc.getByLabel("Hasło").fill(HASLO);
+  await zaloguj.click();
+  await expect(zaloguj).toHaveText("Logowanie…");
+  await expect(nieMamKonta).toBeDisabled();
+  pusc();
+  await expect(gosc.getByText("Nieprawidłowy nick lub hasło.")).toBeVisible();
+  await expect(nieMamKonta).toBeEnabled();
+
+  await nieMamKonta.click();
+  await expect(gosc.getByRole("heading", { name: "Zaproszenie na tablicę" })).toBeVisible();
+  await expect(gosc.getByText("Nieprawidłowy nick lub hasło.")).toBeHidden();
+  await gosc.getByLabel("Nick").fill(nowyNick());
+  await gosc.getByLabel("Hasło", { exact: true }).fill(HASLO);
+  await gosc.getByRole("button", { name: "Załóż konto i dołącz" }).click();
+  // Link prowadzi na tablicę właściciela, a jej adres zna tylko jego karta.
+  await widacTablice(gosc, page.url());
+});
+
+test("logowanie bez zaproszenia i po wygaśnięciu sesji nie ma przycisku „Nie mam konta”", async ({ page, browser }) => {
+  const { adres } = await wlascicielNaTablicy(page);
+  const { link } = await utworzLink(page);
+  const gosc = await nowyGosc(browser);
+  const zaloguj = gosc.getByRole("button", { name: "Zaloguj się" });
+  const nieMamKonta = gosc.getByRole("button", { name: "Nie mam konta" });
+
+  for (const sciezka of ["/", adres]) {
+    await gosc.goto(sciezka);
+    await expect(zaloguj).toBeVisible();
+    await expect(nieMamKonta).toBeHidden();
+  }
+
+  // Sesja ginie po przejściu przez „Mam już konto”, więc ekran z zaproszenia pamięta, że ta osoba ma konto.
+  const nick = nowyNick();
+  komenda("konto", nick, HASLO);
+  await gosc.goto(link);
+  await gosc.getByRole("button", { name: "Mam już konto" }).click();
+  await gosc.getByLabel("Nick").fill(nick);
+  await gosc.getByLabel("Hasło").fill(HASLO);
+  await zaloguj.click();
+  const dolaczDoTablicy = gosc.getByRole("button", { name: "Dołącz do tablicy" });
+  await expect(dolaczDoTablicy).toBeVisible();
+  await gosc.context().clearCookies();
+  await dolaczDoTablicy.click();
+  await expect(gosc.getByText("Sesja wygasła. Zaloguj się ponownie.")).toBeVisible();
+  await expect(zaloguj).toBeVisible();
+  await expect(nieMamKonta).toBeHidden();
 });
