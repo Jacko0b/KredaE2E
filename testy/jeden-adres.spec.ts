@@ -72,12 +72,12 @@ test("pod jednym adresem działa strona, utworzenie tablicy i odświeżenie jej 
   await page.getByRole("button", { name: "Nowa tablica" }).click();
   await page.waitForURL((url) => url.pathname.startsWith("/tablica/"));
   expect(new URL(page.url()).pathname.split("/")[2]).toMatch(UUID);
-  await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rysowanie" })).toBeVisible();
   await page.waitForLoadState("networkidle");
 
   const poOdswiezeniu = await page.reload();
   expect(poOdswiezeniu?.status()).toBe(200);
-  await expect(page.getByRole("button", { name: "Ołówek" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rysowanie" })).toBeVisible();
   await page.waitForLoadState("networkidle");
 
   expect(bledy, "błędy w konsoli").toEqual([]);

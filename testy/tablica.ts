@@ -13,19 +13,26 @@ export async function otworzTablice(page: Page) {
   await nowaTablica(page);
 }
 
-// Wybór Ołówka otwiera panel kolorów, więc Escape go zamyka, żeby nie zasłaniał zrzutów i pomiarów.
-export async function wybierz(page: Page, nazwa: "Ołówek" | "Gumka" | "Łapka") {
-  await page.getByRole("button", { name: nazwa }).click();
-  if (nazwa === "Ołówek") await page.keyboard.press("Escape");
-  const okno = page.viewportSize()!;
-  await page.mouse.move(okno.width / 2, okno.height / 2);
+export const rysowanie = (page: Page) => page.getByRole("button", { name: "Rysowanie", exact: true });
+export const panelRysowania = (page: Page) => page.getByRole("group", { name: "Narzędzia rysowania" });
+export const wPanelu = (page: Page, nazwa: string) =>
+  panelRysowania(page).getByRole("button", { name: nazwa, exact: true });
+
+/** Otwiera panel rysowania, naciska w nim kolejno przyciski i go zamyka, żeby nie zasłaniał zrzutów i pomiarów. */
+export async function wybierzWPanelu(page: Page, ...nazwy: string[]) {
+  await rysowanie(page).click();
+  for (const nazwa of nazwy) await wPanelu(page, nazwa).click();
+  await page.keyboard.press("Escape");
+  await expect(panelRysowania(page)).toBeHidden();
   await dwieKlatki(page);
 }
 
-export async function wybierzKolor(page: Page, nazwa: string) {
-  await page.getByRole("button", { name: "Ołówek" }).click();
-  await page.getByRole("button", { name: nazwa }).click();
-  await page.keyboard.press("Escape");
+export async function wybierz(page: Page, nazwa: "Ołówek" | "Zakreślacz" | "Gumka" | "Łapka") {
+  if (nazwa === "Ołówek" || nazwa === "Zakreślacz") await wybierzWPanelu(page, nazwa);
+  else await page.getByRole("button", { name: nazwa }).click();
+  const okno = page.viewportSize()!;
+  await page.mouse.move(okno.width / 2, okno.height / 2);
+  await dwieKlatki(page);
 }
 
 export async function dwieKlatki(page: Page) {
