@@ -196,7 +196,8 @@ test("rysowanie i gumka nie renderują ponownie komponentów Reacta", async ({ p
   }
 });
 
-test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także po puszczeniu", async ({ page }) => {
+/** Otwiera tablicę na dużym ekranie i pokrywa ją 2000 kresek. */
+async function otworzTabliceZ2000Kresek(page: Page) {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await otworzTablice(page);
   await wybierz(page, "Ołówek");
@@ -204,6 +205,24 @@ test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także p
   const poczatki = Array.from({ length: 2000 }, (_, i) => ({ x: 200 + (i % 50) * 30, y: 150 + Math.floor(i / 50) * 20 }));
   await narysujFale(page, poczatki);
   for (const { x, y } of [poczatki[0], poczatki[1025], poczatki[1999]]) await oczekujKreski(page, { x: x + 9, y });
+}
+
+test("przy 2000 kresek na ekranie przeciąganie gumką na skos nie gubi klatek", async ({ page }) => {
+  await otworzTabliceZ2000Kresek(page);
+  await wybierz(page, "Gumka");
+
+  await page.mouse.move(190, 140);
+  await page.mouse.down();
+  const wymazywanie = await mierzKlatki(page);
+  for (let i = 1; i <= 120; i++) await page.mouse.move(190 + i * 12.5, 140 + i * 6.7);
+  oczekujPlynnosci(await wymazywanie.zakoncz());
+  await page.mouse.up();
+
+  await oczekujPustki(page, { x: 940, y: 542 });
+});
+
+test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także po puszczeniu", async ({ page }) => {
+  await otworzTabliceZ2000Kresek(page);
 
   // Pod kreskami i na skos przez wszystkie.
   for (const [od, krok] of [
