@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { KORZEN } from "./kreda";
+import { policzPiksele, type Wycinek } from "./piksele";
 import {
   dwieKlatki,
   mierzKlatki,
@@ -29,18 +30,12 @@ async function wybierzKolor(page: Page, nazwa: string) {
 }
 
 /** Różne kolory pikseli w podanym fragmencie ekranu, każdy raz, jako „r,g,b”. */
-async function odcienie(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<string[]> {
-  const obraz = await page.screenshot({ clip });
-  return page.evaluate(async (dane) => {
-    const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
-    const bitmapa = await createImageBitmap(new Blob([bajty], { type: "image/png" }));
-    const plotno = new OffscreenCanvas(bitmapa.width, bitmapa.height).getContext("2d")!;
-    plotno.drawImage(bitmapa, 0, 0);
-    const piksele = plotno.getImageData(0, 0, bitmapa.width, bitmapa.height).data;
+function odcienie(page: Page, wycinek: Wycinek): Promise<string[]> {
+  return policzPiksele(page, wycinek, ({ data }) => {
     const kolory = new Set<string>();
-    for (let i = 0; i < piksele.length; i += 4) kolory.add(piksele.slice(i, i + 3).join());
+    for (let i = 0; i < data.length; i += 4) kolory.add(data.slice(i, i + 3).join());
     return [...kolory];
-  }, obraz.toString("base64"));
+  });
 }
 
 async function oczekujKreski(page: Page, ...punkty: Punkt[]) {
