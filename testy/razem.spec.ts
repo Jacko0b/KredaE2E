@@ -6,7 +6,8 @@
  * osób (ja pierwsza, jako „nick (Ty)”) oraz ekran „Nie masz już dostępu do tej tablicy” z przyciskiem lub linkiem
  * „Moje tablice”. Nowych data-testid nie trzeba.
  *
- * Zerwanie sieci udaje pośrednik WebSocketu w przeglądarce (routeWebSocket) razem z trybem offline.
+ * Zerwanie sieci udaje pośrednik WebSocketu w przeglądarce (routeWebSocket) razem z trybem offline. Testy „utrata łącza”
+ * (KRE-048) sprawdzają, że tablica sama zauważa brak sieci: przy samym trybie offline i przy łączu, które tylko milczy.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -93,10 +94,11 @@ async function kreskiNaSerwerze(page: Page, id: string): Promise<string[]> {
 /**
  * Pośrednik WebSocketu tej strony. `zerwij` odcina sieć aż do `przywroc`, a `zerwijRozmowe` tylko WebSocket, więc zwykłe
  * żądania działają. Nowe połączenia czekają wtedy bez odpowiedzi. `zgubPotwierdzenie` zrywa połączenie w chwili, gdy serwer
- * potwierdza zmianę, więc przeglądarka nie dowiaduje się, że została zapisana.
+ * potwierdza zmianę, więc przeglądarka nie dowiaduje się, że została zapisana. `zamilcz` niczego nie zamyka: otwarte
+ * połączenia przestają przenosić wiadomości w obie strony, a nowe nie dostają odpowiedzi, aż do `przywroc`.
  */
 async function posrednik(page: Page) {
-  const otwarte = new Set<{ strona: WebSocketRoute; serwer: WebSocketRoute }>();
+  const otwarte = new Set<{ strona: WebSocketRoute; serwer: WebSocketRoute; milczy?: boolean }>();
   const czekajace = new Set<WebSocketRoute>();
   const wyslaneListy: string[] = [];
   let zamknietePrzezStrone = 0;
@@ -114,7 +116,7 @@ async function posrednik(page: Page) {
   await page.routeWebSocket(/\/api\/tablice\/[^/]+\/ws$/, (strona) => {
     if (odciete) return void czekajace.add(strona);
     const serwer = strona.connectToServer();
-    const polaczenie = { strona, serwer };
+    const polaczenie: { strona: WebSocketRoute; serwer: WebSocketRoute; milczy?: boolean } = { strona, serwer };
     otwarte.add(polaczenie);
     strona.onClose(() => {
       if (!otwarte.delete(polaczenie)) return; // zerwał je pośrednik
@@ -122,11 +124,13 @@ async function posrednik(page: Page) {
       void serwer.close();
     });
     strona.onMessage((dane) => {
+      if (polaczenie.milczy) return;
       const wiadomosc = JSON.parse(dane.toString());
       if (wiadomosc.typ === "zmiana") wyslaneListy.push(wiadomosc.id);
       serwer.send(dane);
     });
     serwer.onMessage((dane) => {
+      if (polaczenie.milczy) return;
       if (gubic && JSON.parse(dane.toString()).typ === "potwierdzenie") {
         gubic = false;
         rozlacz();
@@ -145,6 +149,10 @@ async function posrednik(page: Page) {
     wyslaneListy,
     zamknietePrzezStrone: () => zamknietePrzezStrone,
     zerwijRozmowe,
+    zamilcz() {
+      odciete = true;
+      for (const polaczenie of otwarte) polaczenie.milczy = true;
+    },
     async zerwij() {
       await page.context().setOffline(true);
       zerwijRozmowe();
@@ -271,6 +279,91 @@ test("kreska narysowana bez połączenia trafia do innych po jego powrocie, dok�
   await oczekujKoloru(kuba.page, FIOLETOWY, naKresce(260));
   await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
   expect(await kreskiNaSerwerze(ola.page, ola.id)).toHaveLength(1);
+});
+
+test.describe("utrata łącza", () => {
+  /**
+   * Ola traci łącze w sposób, który wybiera test: jej pasek ma to pokazać w podanym czasie, a kreski obu osób z przerwy
+   * mają po powrocie dojść do obu, każda raz.
+   */
+  async function przerwaWLaczu(
+    browser: Browser,
+    najpozniej: number,
+    lacze: (page: Page) => Promise<{ utnij(): unknown; przywroc(): Promise<unknown> }>,
+  ) {
+    let siec!: Awaited<ReturnType<typeof lacze>>;
+    const ola = await wlasciciel(browser, {}, async (page) => (siec = await lacze(page)));
+    const kuba = await zaproszona(browser, ola);
+    await oczekujPolaczenia(ola.page);
+    await oczekujPolaczenia(kuba.page);
+    await wybierzKolor(ola.page, "Fioletowy półprzezroczysty");
+    await wybierzKolor(kuba.page, "Niebieski");
+
+    await siec.utnij();
+    await expect(stan(ola.page)).toContainText("Łączę ponownie…", { timeout: najpozniej });
+    await expect(stan(ola.page)).not.toContainText("Połączono");
+    await narysuj(ola.page, 260);
+    await narysuj(kuba.page, 410);
+    await oczekujKoloru(ola.page, FIOLETOWY, naKresce(260));
+    await oczekujKoloru(kuba.page, NIEBIESKI, naKresce(410));
+    await oczekujPustki(kuba.page, naKresce(260));
+    await oczekujPustki(ola.page, naKresce(410));
+
+    await siec.przywroc();
+    await oczekujPolaczenia(ola.page);
+    for (const { page } of [ola, kuba]) {
+      await oczekujKoloru(page, FIOLETOWY, naKresce(260));
+      await oczekujKoloru(page, NIEBIESKI, naKresce(410));
+    }
+    await expect.poll(() => kreskiNaSerwerze(kuba.page, ola.id)).toHaveLength(2);
+  }
+
+  test("po przejściu w tryb offline pasek w ciągu 15 sekund mówi o ponownym łączeniu, a kreski dochodzą po powrocie", async ({
+    browser,
+  }) => {
+    // Sam tryb offline, bez pośrednika: przeglądarka nie zamyka wtedy otwartego WebSocketu.
+    await przerwaWLaczu(browser, 15_000, async (page) => ({
+      utnij: () => page.context().setOffline(true),
+      przywroc: () => page.context().setOffline(false),
+    }));
+  });
+
+  test("łącze, które milczy bez zamknięcia i bez zdarzenia offline, zostaje wykryte w ciągu 35 sekund", async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    // Opisany czas to 30 sekund ciszy; reszta to zapas dla zajętego komputera.
+    await przerwaWLaczu(browser, 35_000, async (page) => {
+      const siec = await posrednik(page);
+      return { utnij: siec.zamilcz, przywroc: siec.przywroc };
+    });
+  });
+
+  test("nieruszana karta dostaje od serwera puls, sama nic nie wysyła i zostaje połączona", async ({ browser }) => {
+    test.setTimeout(150_000);
+    let polaczenia = 0;
+    let pulsy = 0;
+    let wyslane = 0;
+    const { page } = await wlasciciel(browser, {}, async (page) => {
+      page.on("websocket", (ws) => {
+        polaczenia++;
+        ws.on("framesent", () => wyslane++);
+        ws.on("framereceived", ({ payload }) => {
+          if (JSON.parse(payload.toString()).typ === "puls") pulsy++;
+        });
+      });
+    });
+    await oczekujPolaczenia(page);
+    await expect.poll(() => pulsy, { message: "pierwszy puls", timeout: 20_000 }).toBeGreaterThan(0);
+    const przed = wyslane;
+
+    // Cztery pulsy to ponad 30 sekund, po których sama cisza zerwałaby połączenie.
+    await expect.poll(() => pulsy, { message: "kolejne pulsy", timeout: 60_000 }).toBeGreaterThanOrEqual(5);
+
+    expect(wyslane, "wiadomości od nieruszanej karty").toBe(przed);
+    expect(polaczenia, "połączenia WebSocket").toBe(1);
+    await oczekujPolaczenia(page);
+  });
 });
 
 test("zmiana bez potwierdzenia idzie ponownie z tym samym identyfikatorem i zapisuje się raz", async ({ browser }) => {
