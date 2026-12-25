@@ -14,7 +14,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Browser, expect, type Page, type Request, test } from "@playwright/test";
 import { HASLO, komenda, nowaTablica, nowyNick, widacTablice, zalogujPrzegladarke } from "./konta";
-import { bajtyBazy, SERWER } from "./serwer";
+import { bajtyBazy, nowaPrzegladarka, SERWER, sprzatajPoTestach } from "./serwer";
+
+sprzatajPoTestach();
 
 // Każde konto i logowanie liczy celowo powolny skrót hasła.
 test.describe.configure({ timeout: 90_000 });
@@ -42,12 +44,10 @@ const idKonta = (nick: string) =>
   wBazie((baza) => baza.prepare("SELECT id FROM konta WHERE nick = ?").get(nick)?.id as number | undefined);
 
 async function nowaOsobaWPrzegladarce(browser: Browser) {
-  const page = await (await browser.newContext()).newPage();
+  const page = await nowaPrzegladarka(browser);
   const nick = await zalogujPrzegladarke(page);
   return { page, nick };
 }
-
-const nowyGosc = async (browser: Browser) => (await browser.newContext()).newPage();
 
 // Loguje właściciela na tej stronie i otwiera jego nową tablicę.
 async function wlascicielNaTablicy(page: Page) {
@@ -135,12 +135,12 @@ test("osoba z zaproszeniem zakłada konto i trafia na tablicę, a bez zaproszeni
 
   // Samo otwarcie linku, także kilka razy, niczego nie zużywa.
   for (let i = 0; i < 2; i++) {
-    const ogladajacy = await nowyGosc(browser);
+    const ogladajacy = await nowaPrzegladarka(browser);
     await ogladajacy.goto(link);
     await expect(ogladajacy.getByRole("button", { name: "Załóż konto i dołącz" })).toBeVisible();
   }
 
-  const gosc = await nowyGosc(browser);
+  const gosc = await nowaPrzegladarka(browser);
   const adresyZadan: string[] = [];
   gosc.on("request", (zadanie) => adresyZadan.push(zadanie.url().split("#")[0]));
   await zalozZZaproszenia(gosc, link, nowyNick());
@@ -181,7 +181,7 @@ test("zużyte, wygasłe, cofnięte i zmyślone zaproszenie dają ten sam komunik
 
   for (const { link, klucz } of [zuzyte, wygasle, cofniete, zmyslone]) {
     const nick = nowyNick();
-    const gosc = await nowyGosc(browser);
+    const gosc = await nowaPrzegladarka(browser);
     await zalozZZaproszenia(gosc, link, nick);
     await widacOdmowe(gosc);
     expect(idKonta(nick), "konto z nieważnego zaproszenia").toBeUndefined();
@@ -194,7 +194,7 @@ test("zużyte, wygasłe, cofnięte i zmyślone zaproszenie dają ten sam komunik
     const { status, tresc } = await zalozKonto({ nick: nowyNick(), haslo: HASLO, klucz });
     odpowiedzi.push(`${status} ${tresc}`);
   }
-  const bezKlucza = await nowyGosc(browser);
+  const bezKlucza = await nowaPrzegladarka(browser);
   await bezKlucza.goto("/zaproszenie");
   await widacOdmowe(bezKlucza);
 
@@ -303,7 +303,7 @@ test("usunięta osoba od razu nie widzi tablicy, a właściciela nie da się usu
 test("„Nie mam konta” na logowaniu z zaproszenia wraca do zakładania konta", async ({ page, browser }) => {
   await wlascicielNaTablicy(page);
   const { link } = await utworzLink(page);
-  const gosc = await nowyGosc(browser);
+  const gosc = await nowaPrzegladarka(browser);
   await gosc.setViewportSize({ width: 390, height: 844 });
   const zaloguj = gosc.getByRole("button", { name: /^(Zaloguj się|Logowanie…)$/ });
   const nieMamKonta = gosc.getByRole("button", { name: "Nie mam konta" });
@@ -346,7 +346,7 @@ test("„Nie mam konta” na logowaniu z zaproszenia wraca do zakładania konta"
 test("logowanie bez zaproszenia i po wygaśnięciu sesji nie ma przycisku „Nie mam konta”", async ({ page, browser }) => {
   const { adres } = await wlascicielNaTablicy(page);
   const { link } = await utworzLink(page);
-  const gosc = await nowyGosc(browser);
+  const gosc = await nowaPrzegladarka(browser);
   const zaloguj = gosc.getByRole("button", { name: "Zaloguj się" });
   const nieMamKonta = gosc.getByRole("button", { name: "Nie mam konta" });
 

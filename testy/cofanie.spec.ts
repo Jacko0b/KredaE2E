@@ -13,7 +13,10 @@ import {
   wlasciciel,
   zaproszona,
 } from "./dwie-osoby";
+import { sprzatajPoTestach } from "./serwer";
 import { otworzTablice, przeciagnij, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
+
+sprzatajPoTestach();
 
 // Każde konto liczy celowo powolny skrót hasła.
 test.describe.configure({ timeout: 90_000 });
