@@ -1,14 +1,9 @@
-/**
- * KRE-019 (F04): gładki ołówek z naciskiem pena, sprawdzany po pikselach, także w drugiej przeglądarce.
- *
- * Pena udaje CDP (`Input.dispatchMouseEvent` z `pointerType: "pen"` i `force`), więc strona dostaje prawdziwe
- * zdarzenia z naciskiem. Nowych data-testid nie trzeba.
- */
-import { type CDPSession, expect, type Page, test } from "@playwright/test";
+/** KRE-019 (F04): gładki ołówek z naciskiem pena, sprawdzany po pikselach, także w drugiej przeglądarce. */
+import { expect, type Page, test } from "@playwright/test";
 import { wlasciciel, zaproszona } from "./osoby";
 import { sprzatajPoTestach } from "./kreda";
 import { policzPiksele } from "./piksele";
-import { dwieKlatki, otworzTablice, przekroj, type Punkt, wybierz } from "./tablica";
+import { dwieKlatki, otworzTablice, poziomo, prowadzPen, przekroj, type Punkt, wybierz } from "./tablica";
 
 sprzatajPoTestach();
 
@@ -16,34 +11,12 @@ test.describe.configure({ timeout: 90_000 });
 // Gęsty ekran, żeby załamania o ułamek piksela dały się zmierzyć.
 test.use({ deviceScaleFactor: 2, actionTimeout: 15_000, navigationTimeout: 15_000 });
 
-type Nacisk = (czesc: number) => number;
-
-/** Przeciąga penem przez podane punkty i zostawia go przyciśniętego. Zwraca podniesienie pena. */
-async function penem(page: Page, punkty: Punkt[], nacisk: Nacisk) {
-  const sesja: CDPSession = await page.context().newCDPSession(page);
-  const zdarzenie = (type: "mousePressed" | "mouseMoved" | "mouseReleased", i: number) =>
-    sesja.send("Input.dispatchMouseEvent", {
-      type,
-      ...punkty[i],
-      button: "left",
-      buttons: type === "mouseReleased" ? 0 : 1,
-      force: nacisk(i / (punkty.length - 1)),
-      pointerType: "pen",
-    });
-  await zdarzenie("mousePressed", 0);
-  for (let i = 1; i < punkty.length; i++) await zdarzenie("mouseMoved", i);
-  return () => zdarzenie("mouseReleased", punkty.length - 1);
-}
-
 async function mysza(page: Page, [poczatek, ...reszta]: Punkt[]) {
   await page.mouse.move(poczatek.x, poczatek.y);
   await page.mouse.down();
   for (const { x, y } of reszta) await page.mouse.move(x, y);
   await page.mouse.up();
 }
-
-const poziomo = (y: number, od = 300, doX = 900, krok = 10): Punkt[] =>
-  Array.from({ length: (doX - od) / krok + 1 }, (_, i) => ({ x: od + i * krok, y }));
 
 // Łuk, którego szczyt leży w środku okna. Przyciski przybliżają wokół środka, więc szczyt zostaje na miejscu.
 const SZCZYT = { x: 640, y: 360 };
@@ -102,7 +75,7 @@ async function przybliz(page: Page, przycisk: "Przybliż" | "Oddal", procent: nu
 
 const NARZEDZIA: [string, (page: Page) => Promise<unknown>][] = [
   ["myszą", (page) => mysza(page, LUK)],
-  ["penem", async (page) => (await penem(page, LUK, () => 0.8))()],
+  ["penem", async (page) => (await prowadzPen(page, LUK, () => 0.8))()],
 ];
 
 for (const [nazwa, narysujLuk] of NARZEDZIA) {
@@ -166,7 +139,7 @@ test("pen grubieje płynnie z naciskiem, mysz ma stałą grubość, a druga osob
     await wybierz(page, "Ołówek");
   }
 
-  const podniesPen = await penem(ola.page, poziomo(260), (czesc) => 0.05 + 0.95 * czesc);
+  const podniesPen = await prowadzPen(ola.page, poziomo(260), (czesc) => 0.05 + 0.95 * czesc);
   // Pen jest nadal przyciśnięty. Czekamy, aż kreska sięgnie końca, i dopiero wtedy ją mierzymy.
   await expect.poll(async () => (await grubosci(ola.page, 260)).at(-1)).toBeGreaterThan(2.4);
   const wzor = await grubosci(ola.page, 260);
@@ -197,7 +170,7 @@ test("pen grubieje płynnie z naciskiem, mysz ma stałą grubość, a druga osob
 test("pen bez nacisku rysuje tak grubo jak mysz", async ({ page }) => {
   await otworzTablice(page);
   await wybierz(page, "Ołówek");
-  await (await penem(page, poziomo(260), () => 0.5))();
+  await (await prowadzPen(page, poziomo(260), () => 0.5))();
   await oczekujGrubosci(page, 260, MIEJSCA.map(() => 3), "pen ze stałym 0,5");
 });
 
@@ -246,7 +219,7 @@ test("bardzo długa kreska bez przerwy zapisuje się w całości", async ({ brow
   await narysujDlugaKreske(ola.page);
 
   const oczekujCalej = async (page: Page) => {
-    // 680 to okolice podziału po 3000 punktów.
+    // Punkty leżą co 0,2 px, więc podział po 3000 punktów wypada w okolicy x = 800.
     for (const x of [205, 500, 680, 800, 800.5, 995]) {
       await expect
         .poll(async () => (await przekroj(page, { x, y: 310 })).grubosc, { message: `linia przy x=${x}` })

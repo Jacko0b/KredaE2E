@@ -1,4 +1,4 @@
-/** Wspólne dla testów płótna: otwarcie tablicy, wybór narzędzia, przeciąganie, dotyk, gęsty ekran i pomiar płynności. */
+/** Wspólne dla testów płótna: otwarcie tablicy, wybór narzędzia, przeciąganie, pen, dotyk, gęsty ekran i pomiar płynności. */
 import { type CDPSession, expect, type Page } from "@playwright/test";
 import { zalogujPrzegladarke } from "./kreda";
 import { policzPiksele } from "./piksele";
@@ -57,6 +57,31 @@ export async function przeciagnij(page: Page, od: Punkt, ...przez: Punkt[]) {
   await page.mouse.down();
   for (const punkt of przez) await page.mouse.move(punkt.x, punkt.y, { steps: 20 });
   await page.mouse.up();
+}
+
+/** Punkty poziomej linii, od lewej do prawej. */
+export function poziomo(y: number, od = 300, doX = 900, krok = 10): Punkt[] {
+  return Array.from({ length: (doX - od) / krok + 1 }, (_, i) => ({ x: od + i * krok, y }));
+}
+
+/**
+ * Prowadzi pen przez podane punkty i zostawia go przyciśniętego. Zwraca podniesienie pena. Nacisk (0–1) zależy od przebytej
+ * części punktów (0–1). Takich zdarzeń nie wysyła `page.mouse`, a przeglądarka traktuje je jak prawdziwe.
+ */
+export async function prowadzPen(page: Page, punkty: Punkt[], nacisk: (czesc: number) => number) {
+  const sesja = await page.context().newCDPSession(page);
+  const zdarzenie = (type: "mousePressed" | "mouseMoved" | "mouseReleased", i: number) =>
+    sesja.send("Input.dispatchMouseEvent", {
+      type,
+      ...punkty[i],
+      button: "left",
+      buttons: type === "mouseReleased" ? 0 : 1,
+      force: nacisk(i / (punkty.length - 1)),
+      pointerType: "pen",
+    });
+  await zdarzenie("mousePressed", 0);
+  for (let i = 1; i < punkty.length; i++) await zdarzenie("mouseMoved", i);
+  return () => zdarzenie("mouseReleased", punkty.length - 1);
 }
 
 // CDP przyjmuje w „touchStart” i „touchMove” wszystkie palce na ekranie, a w „touchEnd” te, które się podnoszą

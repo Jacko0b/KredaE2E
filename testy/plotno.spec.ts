@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type CDPSession, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { KORZEN } from "./kreda";
 import { policzPiksele, type Wycinek } from "./piksele";
 import {
@@ -14,6 +14,8 @@ import {
   narysujFale,
   oczekujPlynnosci,
   otworzTablice,
+  poziomo,
+  prowadzPen,
   przeciagnij,
   przekroj,
   type Punkt,
@@ -43,18 +45,6 @@ async function oczekujPustki(page: Page, ...punkty: Punkt[]) {
   for (const punkt of punkty) {
     await expect.poll(async () => (await przekroj(page, punkt)).grubosc, `pusto w ${punkt.x},${punkt.y}`).toBe(0);
   }
-}
-
-// Zdarzenia pena z naciskiem, których page.mouse nie potrafi wysłać. Przeglądarka traktuje je jak prawdziwe.
-function pen(sesja: CDPSession, type: "mousePressed" | "mouseMoved" | "mouseReleased", { x, y }: Punkt, force: number) {
-  const buttons = type === "mouseReleased" ? 0 : 1;
-  return sesja.send("Input.dispatchMouseEvent", { type, x, y, force, buttons, button: "left", pointerType: "pen" });
-}
-
-// Pozioma linia penem od x=300 do x=900. Nacisk zależy od przebytej części drogi (0–1). Pen zostaje przyłożony.
-async function prowadzPen(sesja: CDPSession, y: number, nacisk: (czesc: number) => number) {
-  await pen(sesja, "mousePressed", { x: 300, y }, nacisk(0));
-  for (let i = 1; i <= 60; i++) await pen(sesja, "mouseMoved", { x: 300 + i * 10, y }, nacisk(i / 60));
 }
 
 async function grubosci(page: Page, y: number, iksy: number[]): Promise<number[]> {
@@ -91,11 +81,10 @@ test.describe("na gęstym ekranie", () => {
   test("pen o rosnącym nacisku rysuje coraz grubiej, a mysz stale tak samo", async ({ page }) => {
     await otworzTablice(page);
     await wybierz(page, "Ołówek");
-    const sesja = await page.context().newCDPSession(page);
     const iksy = [390, 600, 810];
 
-    await prowadzPen(sesja, 260, (czesc) => 0.05 + 0.95 * czesc);
-    await pen(sesja, "mouseReleased", { x: 900, y: 260 }, 0);
+    const podniesPen = await prowadzPen(page, poziomo(260), (czesc) => 0.05 + 0.95 * czesc);
+    await podniesPen();
     await przeciagnij(page, { x: 300, y: 420 }, { x: 900, y: 420 });
     await oczekujKreski(page, ...iksy.flatMap((x) => [{ x, y: 260 }, { x, y: 420 }]));
 
@@ -110,14 +99,13 @@ test.describe("na gęstym ekranie", () => {
   test("usunięcie zbędnych punktów po puszczeniu nie zmienia kształtu", async ({ page }) => {
     await otworzTablice(page);
     await wybierz(page, "Ołówek");
-    const sesja = await page.context().newCDPSession(page);
     const iksy = [330, 450, 540, 600, 660, 750, 870];
 
     // Prosta, na której zmienia się tylko nacisk: punktów ze środka nie wolno wyrzucić.
-    await prowadzPen(sesja, 220, (czesc) => (Math.abs(czesc - 0.5) < 0.2 ? 1 : 0.2));
+    const podniesPen = await prowadzPen(page, poziomo(220), (czesc) => (Math.abs(czesc - 0.5) < 0.2 ? 1 : 0.2));
     await oczekujKreski(page, ...iksy.map((x) => ({ x, y: 220 })));
     const przed = await grubosci(page, 220, iksy);
-    await pen(sesja, "mouseReleased", { x: 900, y: 220 }, 0);
+    await podniesPen();
     await dwieKlatki(page);
     const po = await grubosci(page, 220, iksy);
     iksy.forEach((x, i) => expect(Math.abs(po[i] - przed[i]), `grubość przy x=${x}`).toBeLessThan(przed[i] * 0.2));
@@ -253,7 +241,8 @@ async function piszPenemPrzez120Klatek(page: Page) {
       new PointerEvent(typ, {
         pointerId: 1, // mysz: jedyny wskaźnik, który przeglądarka zna bez prawdziwego dotknięcia
         pointerType: "pen",
-        pressure: 0.5 + 0.4 * Math.sin(i / 9),
+        // Pierwszy nacisk nie może wynosić 0,5, bo to znaczy, że pen go nie mierzy i rysuje jak mysz.
+        pressure: 0.5 + 0.4 * Math.sin((i + 1) / 9),
         clientX: 200 + ((i * 2) % 1500) + 10 * Math.cos(i / 4),
         clientY: 200 + 60 * Math.floor((i * 2) / 1500) + 15 * Math.sin(i / 4),
         bubbles: true,
@@ -287,15 +276,14 @@ for (const kolor of ["Czarny", "Fioletowy półprzezroczysty"]) {
 test("półprzezroczysta kreska penem ma na całej długości jeden odcień", async ({ page }) => {
   await otworzTablice(page);
   await wybierzKolor(page, "Fioletowy półprzezroczysty");
-  const sesja = await page.context().newCDPSession(page);
 
   // Punkty leżą gęsto, więc części linii mocno na siebie zachodzą, a jest ich tyle, że linia powstaje w porcjach.
-  await pen(sesja, "mousePressed", { x: 300, y: 310 }, 1);
-  for (let x = 301; x <= 800; x++) await pen(sesja, "mouseMoved", { x, y: 310 }, x % 2 ? 1 : 0.8);
+  const punkty = poziomo(310, 300, 800, 1);
+  const podniesPen = await prowadzPen(page, punkty, (czesc) => (Math.round(czesc * (punkty.length - 1)) % 2 ? 1 : 0.8));
   await dwieKlatki(page);
   expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "w trakcie").toEqual(["230,204,230"]);
 
-  await pen(sesja, "mouseReleased", { x: 800, y: 310 }, 0);
+  await podniesPen();
   await dwieKlatki(page);
   expect(await odcienie(page, { x: 310, y: 310, width: 480, height: 1 }), "po puszczeniu").toEqual(["230,204,230"]);
 });
