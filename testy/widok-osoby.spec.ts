@@ -44,6 +44,13 @@ async function zGosciem(page: Page) {
   return { nick: gosc.nick, karta: await otworzKarte(), otworzKarte };
 }
 
+/** Wysyła widok i czeka, aż dostanie go inna karta: bez tego serwer mógłby obsłużyć dwa połączenia w innej kolejności. */
+async function popatrz(kto: Karta, inna: Karta, x: number, temu = 0) {
+  const od = inna.odebrane.length;
+  kto.wyslij(widok(x, 0, temu));
+  await inna.czekaj("widok u innej karty", () => inna.odebrane.slice(od).find((w) => w.typ === "widok" && w.x === x));
+}
+
 /** Pionowa kreska, którą okno o rogu (x, y) widzi przy 100% na ekranie w x = `naEkranie`, od y = 250 do 450. */
 const pionowa = (x: number, y: number, naEkranie: number) => ({
   id: randomUUID(),
@@ -58,10 +65,9 @@ const pionowa = (x: number, y: number, naEkranie: number) => ({
 
 /** Czeka, aż w wierszu ekranu y = 300 lewy brzeg kreski będzie w x = `cel`. */
 async function oczekujKreskiW(page: Page, cel: number) {
-  await expect
-    .poll(async () => (await farba(page, { x: 100, y: 300, width: 900, height: 1 }))?.x0 ?? -100, `kreska w x = ${cel}`)
-    .toBeGreaterThan(cel - 5);
-  expect((await farba(page, { x: 100, y: 300, width: 900, height: 1 }))!.x0).toBeLessThan(cel + 2);
+  const brzeg = async () => (await farba(page, { x: 100, y: 300, width: 900, height: 1 }))?.x0 ?? -100;
+  // Kreska ma 4 px, więc jej lewy brzeg leży 2 px przed środkiem.
+  await expect.poll(async () => Math.abs((await brzeg()) - cel), `kreska w x = ${cel}`).toBeLessThanOrEqual(4);
 }
 
 /**
@@ -246,15 +252,15 @@ test("z kilku kart osoby wybierana jest ta, w której ostatnio coś zrobiła", a
       await oczekujKreskiW(page, cel);
     }).toPass({ timeout: 20_000 });
 
-  karta.wyslij(widok(4000, 0));
-  druga.wyslij(widok(2000, 0));
+  await popatrz(karta, druga, 4000);
+  await popatrz(druga, karta, 2000);
   await skoczI(700);
 
-  karta.wyslij(widok(4000, 0));
+  await popatrz(karta, druga, 4000);
   await skoczI(500);
 
   // Widok przysłany później, ale po dawnym działaniu (na przykład po powrocie sieci), nie wygrywa.
-  druga.wyslij(widok(1000, 0, 600_000));
+  await popatrz(druga, karta, 1000, 600_000);
   // Zapis po widoku z tej samej karty: gdy kreska dojdzie do strony, doszedł też widok.
   await druga.zapisz([dodaj(pionowa(0, 0, 1200))]);
   await expect.poll(() => farba(page, { x: 780, y: 300, width: 40, height: 1 })).not.toBeNull();
