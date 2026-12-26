@@ -1,5 +1,6 @@
 /**
- * KRE-089: klik w osobę w panelu przenosi do tego, co ona widzi. KRE-090: „Wróć” oddaje widok sprzed skoku. Tam, gdzie widok ma być z góry znany albo nieznany,
+ * KRE-089: klik w osobę w panelu przenosi do tego, co ona widzi. KRE-090: „Wróć” oddaje widok sprzed skoku.
+ * KRE-107: w małym oknie skok zwija listę osób. Tam, gdzie widok ma być z góry znany albo nieznany,
  * drugą osobę gra samo połączenie WebSocket, a gdzie ważne jest wysyłanie widoku przez klienta, druga przeglądarka.
  *
  * Z projektu ekranu testy zakładają przycisk „Przejdź do widoku: nick” w wierszu osoby, przycisk „Wróć” i grupę
@@ -7,7 +8,16 @@
  */
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zapytaj, zaproszona } from "./dwie-osoby";
+import {
+  obecnosc,
+  oczekujKoloru,
+  oczekujPolaczenia,
+  przygotujRozlaczenie,
+  stan,
+  wlasciciel,
+  zapytaj,
+  zaproszona,
+} from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
 import { nowaOsoba } from "./konta";
 import { farba, policzPiksele, POLE, type Wycinek } from "./piksele";
@@ -39,6 +49,13 @@ const doWidoku = (page: Page, nick: string) =>
   obecnosc(page).getByRole("button", { name: `Przejdź do widoku: ${nick}`, exact: true });
 
 const wroc = (page: Page) => page.getByRole("button", { name: "Wróć", exact: true });
+
+const naglowekOsob = (page: Page) => obecnosc(page).getByRole("button", { name: /^Osoby/ });
+
+/** W małym oknie lista startuje zwinięta i zwija się po każdym skoku. */
+async function rozwinListe(page: Page) {
+  if ((await naglowekOsob(page).getAttribute("aria-expanded")) === "false") await naglowekOsob(page).click();
+}
 
 /** Okno testu (1280×720) przy 100% w dziesiątych częściach jednostki, więc skok tam daje dokładnie 100% i ten róg. */
 const widok = (x: number, y: number, temu = 0) => ({ typ: "widok", x, y, szerokosc: 12800, wysokosc: 7200, temu });
@@ -167,6 +184,7 @@ async function skoczDoKreski(
 ) {
   const wycinek: Wycinek = { x: srodek.x - 120, y: srodek.y - 60, width: 240, height: 120 };
   await expect(async () => {
+    await rozwinListe(page);
     await doWidoku(page, nick).click({ timeout: 2000 });
     await expect(napisPrzyblizenia(page)).toHaveText(procent, { timeout: 2000 });
     const kreska = await farba(page, wycinek);
@@ -190,7 +208,6 @@ test("między oknami różnej wielkości widać cały fragment drugiej osoby alb
   await kuba.page.setViewportSize({ width: 390, height: 844 });
   await kuba.page.reload();
   await oczekujPolaczenia(kuba.page);
-  await obecnosc(kuba.page).getByRole("button", { name: /^Osoby/ }).click();
 
   // Cały fragment Oli wymagałby na telefonie 27%, więc zostaje 50% i ten sam środek.
   await skoczDoKreski(kuba.page, ola.nick, { procent: "50%", srodek: { x: 195, y: 422 }, dlugosc: 100 });
@@ -456,11 +473,10 @@ test("„Wróć” mieści się w oknie i nie nachodzi na panele, także na tele
   const { nick, karta } = await zGosciem(page);
   karta.wyslij(widok(4000, 0));
   await doWidoku(page, nick).click();
-  const naglowekOsob = obecnosc(page).getByRole("button", { name: /^Osoby/ });
 
   for (const [width, height] of OKNA_Z_POWROTEM) {
     await page.setViewportSize({ width, height });
-    if ((await naglowekOsob.getAttribute("aria-expanded")) === "false") await naglowekOsob.click();
+    await rozwinListe(page);
     await expect(doWidoku(page, nick)).toBeVisible();
     await otworzPanel(page);
 
@@ -477,4 +493,121 @@ test("„Wróć” mieści się w oknie i nie nachodzi na panele, także na tele
     await oczekujBrakuNachodzenia(wroc(page), inne, `${okno}: „Wróć”`);
     await zamknijPanel(page);
   }
+});
+
+/** Gość patrzy w inne miejsce i ma kreskę na środku tego, co widzi. */
+async function pokazKreske(page: Page, karta: Karta) {
+  await karta.zapisz([dodaj(pionowa(4000, 0, 640))]);
+  karta.wyslij(widok(4000, 0));
+}
+
+/** Kreska z `pokazKreske` leży na środku okna dopiero wtedy, gdy widzę to, co gość. */
+async function oczekujWidokuGoscia(page: Page) {
+  const { width, height } = page.viewportSize()!;
+  const wycinek: Wycinek = { x: width / 2 - 60, y: height / 2 - 100, width: 120, height: 200 };
+  await expect
+    .poll(async () => {
+      const kreska = await farba(page, wycinek);
+      return kreska ? Math.abs((kreska.x0 + kreska.x1) / 2 - width / 2) : Infinity;
+    }, "kreska gościa na środku ekranu")
+    .toBeLessThanOrEqual(4);
+}
+
+/** Czy w tym miejscu okna palec trafiłby w panel osób, czy w płótno. */
+const naSrodku = (page: Page) =>
+  obecnosc(page).evaluate((panel) => {
+    const element = document.elementFromPoint(innerWidth / 2, innerHeight / 2)!;
+    if (panel.contains(element)) return "panel osób";
+    // Płótna nie łapią wskaźnika, więc palec trafia w ich kontener.
+    return element.querySelector(":scope > canvas") ? "płótno" : element.outerHTML.slice(0, 100);
+  });
+
+test.describe("mała i duża lista po skoku", () => {
+  test.use({ hasTouch: true });
+
+  test("390×844: stuknięcie w osobę zwija listę i odsłania środek tablicy", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { nick, karta } = await zGosciem(page);
+    // Dopiero przy tylu osobach rozwinięta lista sięga środka ekranu.
+    for (let i = 0; i < 7; i++) await dolaczGoscia(page);
+    await pokazKreske(page, karta);
+    await rozwinListe(page);
+    await expect(obecnosc(page).getByRole("listitem")).toHaveCount(9);
+    await expect(doWidoku(page, nick)).toBeVisible();
+    expect(await naSrodku(page), "przed stuknięciem").toBe("panel osób");
+
+    await doWidoku(page, nick).tap();
+
+    await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "false");
+    await oczekujWidokuGoscia(page);
+    await expect.poll(() => naSrodku(page), "po przejściu").toBe("płótno");
+  });
+
+  test("844×390: stuknięcie w osobę zwija listę", async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const { nick, karta } = await zGosciem(page);
+    await pokazKreske(page, karta);
+    await rozwinListe(page);
+
+    await doWidoku(page, nick).tap();
+
+    await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "false");
+    await oczekujWidokuGoscia(page);
+  });
+
+  for (const [width, height] of [[820, 1180], [1440, 900]]) {
+    test(`${width}×${height}: po kliknięciu osoby lista zostaje, a fokus jest na niej`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const { nick, karta } = await zGosciem(page);
+      await pokazKreske(page, karta);
+
+      await doWidoku(page, nick).click();
+
+      await oczekujWidokuGoscia(page);
+      await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "true");
+      await expect(doWidoku(page, nick)).toBeFocused();
+    });
+  }
+});
+
+test("klawiaturą w małym oknie: po przejściu fokus jest na „Osoby”, a Enter znowu rozwija", async ({ page }) => {
+  const { nick, karta } = await zGosciem(page);
+  await pokazKreske(page, karta);
+  await expect(doWidoku(page, nick)).toBeVisible();
+  // Okno maleje po otwarciu (jak przy obróceniu telefonu), więc lista jest jeszcze rozwinięta.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await przejdzTabDo(page, doWidoku(page, nick));
+
+  await page.keyboard.press("Enter");
+
+  await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(naglowekOsob(page)).toBeFocused();
+  await oczekujWidokuGoscia(page);
+  await page.keyboard.press("Enter");
+  await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(doWidoku(page, nick)).toBeVisible();
+});
+
+test("po zwinięciu przez skok nadal widać błąd usuwania i kartę rozłączenia", async ({ page }) => {
+  const rozlacz = await przygotujRozlaczenie(page);
+  await page.route(/\/czlonkowie\//, (zadanie) => zadanie.abort());
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { nick, karta } = await zGosciem(page);
+  const usuwana = await dolaczGoscia(page);
+  await pokazKreske(page, karta);
+  await rozwinListe(page);
+  const usun = obecnosc(page).getByRole("button", { name: `Usuń: ${usuwana.nick}`, exact: true });
+  await usun.click();
+  await usun.click();
+  const blad = obecnosc(page).getByRole("alert").filter({ hasText: "Nie udało się usunąć osoby." });
+  await expect(blad).toBeVisible();
+
+  await doWidoku(page, nick).click();
+
+  await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(blad).toBeInViewport({ ratio: 1 });
+  await rozlacz();
+  await expect(stan(page)).toHaveText("Rozłączono");
+  await expect(obecnosc(page).getByRole("button", { name: "Połącz ponownie" })).toBeInViewport({ ratio: 1 });
+  await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "false");
 });
