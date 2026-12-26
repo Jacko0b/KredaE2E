@@ -5,7 +5,7 @@
  * „Obecność”. Bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { obecnosc, oczekujPolaczenia, stan } from "./dwie-osoby";
+import { obecnosc, oczekujPolaczenia, przygotujRozlaczenie, stan } from "./dwie-osoby";
 import { policzPiksele } from "./piksele";
 import {
   dwieKlatki,
@@ -18,7 +18,7 @@ import {
   wPanelu,
   wybierz,
 } from "./tablica";
-import { oczekujBrakuNachodzenia, type Ramka, ramka } from "./uklad";
+import { oczekujBrakuNachodzenia, oczekujWSrodku, type Ramka, ramka } from "./uklad";
 
 const KOLORY = ["Czarny", "Czerwony", "Zielony", "Niebieski", "Pomarańczowy"];
 
@@ -219,12 +219,7 @@ const OKNA: [number, number, (page: Page, ramkaPanelu: Ramka) => Promise<void>][
 
 /** Panel jest cały w oknie i nie ma części wspólnej z żadnym innym panelem. */
 async function oczekujWolnegoMiejsca(page: Page, kiedy: string) {
-  const { x, y, width, height } = await ramka(panel(page));
-  const okno = page.viewportSize()!;
-  expect(x, `${kiedy}: lewa krawędź w oknie`).toBeGreaterThanOrEqual(0);
-  expect(y, `${kiedy}: górna krawędź w oknie`).toBeGreaterThanOrEqual(0);
-  expect(x + width, `${kiedy}: prawa krawędź w oknie`).toBeLessThanOrEqual(okno.width);
-  expect(y + height, `${kiedy}: dolna krawędź w oknie`).toBeLessThanOrEqual(okno.height);
+  oczekujWSrodku(await ramka(panel(page)), { x: 0, y: 0, ...page.viewportSize()! }, `${kiedy}: panel w oknie`);
 
   const inne = {
     "Obecność": obecnosc(page),
@@ -243,12 +238,7 @@ for (const [width, height, oczekujMiejsca] of OKNA) {
       const odpowiedz = await route.fetch();
       await route.fulfill({ response: odpowiedz, json: { ...(await odpowiedz.json()), nazwa: DLUGA_NAZWA } });
     });
-    // Zamknięcie z kodem odmowy (1008), gdy tablica nadal jest dostępna, daje stan „Rozłączono”.
-    let rozlacz = async () => {};
-    await page.routeWebSocket(/\/api\/tablice\/[^/]+\/ws$/, (strona) => {
-      strona.connectToServer();
-      rozlacz = () => strona.close({ code: 1008 });
-    });
+    const rozlacz = await przygotujRozlaczenie(page);
     await page.setViewportSize({ width, height });
     await otworzTablice(page);
     await oczekujPolaczenia(page);
