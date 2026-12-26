@@ -8,7 +8,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
-import { dolaczGoscia, oczekujKreskiW, pionowa, widok, zGosciem } from "./goscie";
+import { dolaczGoscia, drogaKreski, oczekujKreskiW, pionowa, widok, zGosciem } from "./goscie";
 import { farba, policzPiksele, POLE, type Wycinek } from "./piksele";
 import { przejdzTabDo } from "./przyciski";
 import { sprzatajPoTestach } from "./serwer";
@@ -45,44 +45,9 @@ async function popatrz(kto: Karta, inna: Karta, x: number, temu = 0) {
   await inna.czekaj("widok u innej karty", () => inna.odebrane.slice(od).find((w) => w.typ === "widok" && w.x === x));
 }
 
-/**
- * Klika przycisk i w każdej klatce czyta z płócien, gdzie w wierszu y = 300 zaczyna się kreska. Zwraca kolejne położenia
- * i czas od kliknięcia do dojścia w okolice `cel` (null, gdy nie doszła). Mierzy w stronie, bez czasu samego testu.
- */
 async function klikajIMierz(page: Page, przycisk: Locator, cel: number) {
   await expect(przycisk).toBeVisible();
-  await page.evaluate((cel) => {
-    const kreska = () => {
-      const poczatki = [...document.querySelectorAll("canvas")].map((plotno) => {
-        const { data } = plotno.getContext("2d")!.getImageData(0, 300, plotno.width, 1);
-        for (let x = 0; x < plotno.width; x++) if (data[4 * x + 3] > 200 && data[4 * x] < 100) return x;
-        return Infinity;
-      });
-      return Math.min(...poczatki);
-    };
-    const okno = window as unknown as { skok: Promise<{ czas: number | null; polozenia: number[] }> };
-    okno.skok = new Promise((koniec) => {
-      addEventListener(
-        "click",
-        () => {
-          const start = performance.now();
-          const polozenia: number[] = [];
-          const klatka = () => {
-            const x = kreska();
-            const czas = performance.now() - start;
-            polozenia.push(x);
-            if (Math.abs(x - cel) <= 3) koniec({ czas, polozenia });
-            else if (czas > 3000) koniec({ czas: null, polozenia });
-            else requestAnimationFrame(klatka);
-          };
-          requestAnimationFrame(klatka);
-        },
-        { capture: true, once: true },
-      );
-    });
-  }, cel);
-  await przycisk.click();
-  return page.evaluate(() => (window as unknown as { skok: Promise<{ czas: number | null; polozenia: number[] }> }).skok);
+  return drogaKreski(page, cel, () => przycisk.click());
 }
 
 test("klik w osobę przenosi płynnie do jej widoku w mniej niż pół sekundy", async ({ page }) => {

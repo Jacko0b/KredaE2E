@@ -10,12 +10,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, type Page, test } from "@playwright/test";
 import { obecnosc, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
-import { oczekujKreskiW, pionowa, widok, zGosciem } from "./goscie";
+import { drogaKreski, oczekujKreskiW, pionowa, widok, zGosciem } from "./goscie";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
 import { HASLO, komenda, nowyNick, sesja, status, utworzTablice } from "./konta";
 import { farba, type Wycinek } from "./piksele";
 import { SERWER, sprzatajPoTestach } from "./serwer";
-import { napisPrzyblizenia, panelPrzyblizenia, przeciagnij, wybierz } from "./tablica";
+import { napisPrzyblizenia, panelPrzyblizenia, przeciagnij, przeczekajKlatki, wybierz } from "./tablica";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -31,19 +31,16 @@ const oczekujStanu = (page: Page, nick: string, wlaczone: boolean) =>
   expect(podazaj(page, nick)).toHaveAttribute("aria-pressed", String(wlaczone));
 
 /**
- * Pilnuje przez 90 klatek, że w wierszu y = 300 kreska stoi w x = `cel`. Braku ruchu nie da się doczekać, można go tylko
- * obserwować: 1,5 sekundy to kilkanaście odstępów, w jakich przychodzą widoki.
+ * Czas na ruch, którego ma nie być. Braku ruchu nie da się doczekać zdarzeniem, można go tylko obserwować: 90 klatek
+ * to kilkanaście odstępów, w jakich przychodzą widoki.
  */
+const KLATKI_BEZRUCHU = 90;
+
+/** Pilnuje, że w wierszu y = 300 kreska cały czas stoi w x = `cel`. */
 async function oczekujBezruchu(page: Page, cel: number) {
-  for (let i = 0; i < 6; i++) {
-    await page.evaluate(
-      () =>
-        new Promise<void>((dalej) => {
-          let klatki = 15;
-          const klatka = () => (--klatki ? requestAnimationFrame(klatka) : dalej());
-          requestAnimationFrame(klatka);
-        }),
-    );
+  const pomiary = 6;
+  for (let i = 0; i < pomiary; i++) {
+    await przeczekajKlatki(page, KLATKI_BEZRUCHU / pomiary);
     const kreska = await farba(page, { x: 100, y: 300, width: 900, height: 1 });
     expect(Math.abs((kreska?.x0 ?? -100) - cel), `kreska nie stoi w x = ${cel}`).toBeLessThanOrEqual(4);
   }
@@ -61,36 +58,11 @@ async function zacznijPodazac(page: Page) {
   return gosc;
 }
 
-/** Zbiera z kolejnych klatek początek kreski w wierszu y = 300, aż dojdzie w okolice `cel` po wywołaniu `rusz`. */
-async function drogaKreski(page: Page, cel: number, rusz: () => void) {
-  await page.evaluate((cel) => {
-    const okno = window as unknown as { droga: Promise<number[]> };
-    okno.droga = new Promise((koniec) => {
-      const polozenia: number[] = [];
-      const klatka = () => {
-        let poczatek = Infinity;
-        for (const plotno of document.querySelectorAll("canvas")) {
-          const { data } = plotno.getContext("2d")!.getImageData(0, 300, plotno.width, 1);
-          for (let x = 0; x < Math.min(poczatek, plotno.width); x++) {
-            if (data[4 * x + 3] > 200 && data[4 * x] < 100) poczatek = x;
-          }
-        }
-        polozenia.push(poczatek);
-        if (Math.abs(poczatek - cel) <= 3 || polozenia.length > 180) koniec(polozenia);
-        else requestAnimationFrame(klatka);
-      };
-      requestAnimationFrame(klatka);
-    });
-  }, cel);
-  rusz();
-  return page.evaluate(() => (window as unknown as { droga: Promise<number[]> }).droga);
-}
-
 test("po włączeniu mój widok płynnie idzie za przesuwaniem i przybliżaniem osoby", async ({ page }) => {
   const { karta } = await zacznijPodazac(page);
 
-  const polozenia = await drogaKreski(page, 700, () => karta.wyslij(widok(2000, 0)));
-  expect(Math.abs(polozenia.at(-1)! - 700), `kreska nie doszła: ${polozenia.slice(-5)}`).toBeLessThanOrEqual(4);
+  const { czas, polozenia } = await drogaKreski(page, 700, () => karta.wyslij(widok(2000, 0)));
+  expect(czas, `kreska nie doszła: ${polozenia.slice(-5)}`).not.toBeNull();
   const posrednie = new Set(polozenia.filter((x) => x > 520 && x < 680));
   expect(posrednie.size, `położenia po drodze: ${[...posrednie]}`).toBeGreaterThanOrEqual(2);
 
@@ -180,15 +152,7 @@ test("dwie osoby podążające za sobą nawzajem nie wprawiają widoków w ruch"
 
   await podazaj(kuba.page, ola.nick).click();
   await oczekujStanu(kuba.page, ola.nick, true);
-  // Czas na ewentualną pętlę: 90 klatek to kilkanaście odstępów, w jakich przychodzą widoki.
-  await kuba.page.evaluate(
-    () =>
-      new Promise<void>((dalej) => {
-        let klatki = 90;
-        const klatka = () => (--klatki ? requestAnimationFrame(klatka) : dalej());
-        requestAnimationFrame(klatka);
-      }),
-  );
+  await przeczekajKlatki(kuba.page, KLATKI_BEZRUCHU);
 
   await expect(napisPrzyblizenia(kuba.page)).toHaveText("100%");
   await expect(napisPrzyblizenia(ola.page)).toHaveText("120%");
