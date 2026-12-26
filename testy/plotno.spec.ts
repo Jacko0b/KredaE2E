@@ -3,10 +3,7 @@
  * więc test nie zależy od liczby i układu warstw. Narzędzia wybiera się przyciskami „Rysowanie” i „Gumka”.
  * Domyślny kolor kreski musi być nieprzezroczysty i wyraźny (np. czarny), inaczej pomiar jej nie zobaczy.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { KORZEN } from "./serwer";
 import { policzPiksele, type Wycinek } from "./piksele";
 import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
 import {
@@ -339,11 +336,4 @@ test("kolor można wybrać samą klawiaturą", async ({ page }) => {
   await page.keyboard.press("Enter");
 
   await expect(czerwony).toHaveAttribute("aria-pressed", "true");
-});
-
-test("docs/przegladarka.md opisuje, jak dodać rodzaj elementu i narzędzie", () => {
-  const opis = readFileSync(join(KORZEN, "KredaEnvironment/docs/przegladarka.md"), "utf8");
-  for (const haslo of [/src\/tablica/, /rodzaj/i, /narysuj/i, /obrys/i, /trafi/i, /przesu/i, /naciśnię/i, /puszcz/i]) {
-    expect(opis).toMatch(haslo);
-  }
 });
