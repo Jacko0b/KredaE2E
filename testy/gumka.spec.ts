@@ -1,7 +1,8 @@
 /**
  * KRE-022: gumka usuwa całe elementy u wszystkich, a jedno przeciągnięcie to jedna zmiana: inni widzą ją dopiero po
  * puszczeniu. Obie przeglądarki mają to samo okno, więc przed przesunięciem widoku ten sam punkt ekranu to ten sam
- * punkt tablicy. Kursor gumki to plik /gumka-kursor.svg. Nowych data-testid nie trzeba.
+ * punkt tablicy. Kursor gumki to plik /gumka-kursor.svg, a jego
+ * ciemne kółko ma promień, w którym gumka usuwa, co mówi też komentarz w tym pliku. Nowych data-testid nie trzeba.
  */
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -15,7 +16,7 @@ import {
   zaproszona,
 } from "./dwie-osoby";
 import { sprzatajPoTestach } from "./serwer";
-import { dokrecDo, otworzTablice, przeciagnij, przekroj, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
+import { dokrecDo, dwieKlatki, otworzTablice, przeciagnij, przekroj, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
 
 sprzatajPoTestach();
 
@@ -192,10 +193,73 @@ for (const procent of [50, 400] as const) {
 test("nad tablicą z gumką kursor pokazuje jej wielkość", async ({ page }) => {
   await otworzTablice(page);
   await wybierz(page, "Gumka");
+  const kursor = () => page.evaluate(() => getComputedStyle(document.elementFromPoint(640, 360)!).cursor);
 
-  await expect
-    .poll(() => page.evaluate(() => getComputedStyle(document.elementFromPoint(640, 360)!).cursor))
-    .toContain("gumka-kursor.svg");
-  const plik = await page.request.get("/gumka-kursor.svg");
-  expect(await plik.text()).toContain("<svg");
+  await expect.poll(kursor).toContain("gumka-kursor.svg");
+  const gumki = await kursor();
+  expect(gumki, "punkt działania w środku i kursor zapasowy").toMatch(/gumka-kursor\.svg"?\) 12 12, crosshair$/);
+
+  await page.keyboard.down("Space");
+  await expect.poll(kursor).toBe("grab");
+  await page.keyboard.up("Space");
+  await expect.poll(kursor).toBe(gumki);
+  await page.mouse.down({ button: "middle" });
+  await expect.poll(kursor).toBe("grabbing");
+  await page.mouse.up({ button: "middle" });
+  await expect.poll(kursor).toBe(gumki);
+
+  // Sam obraz kursora: pusty środek, ciemny okrąg kończący się 10 px od środka i biała obwódka tuż za nim.
+  const piksele = await page.evaluate(async () => {
+    const obraz = new Image();
+    obraz.src = "/gumka-kursor.svg";
+    await obraz.decode();
+    const plotno = new OffscreenCanvas(obraz.width, obraz.height).getContext("2d")!;
+    plotno.drawImage(obraz, 0, 0);
+    const piksel = (x: number, y: number) => {
+      const [r, , , krycie] = plotno.getImageData(x, y, 1, 1).data;
+      return krycie < 50 ? "pusty" : r < 64 ? "ciemny" : r > 200 ? "biały" : "pośredni";
+    };
+    return {
+      bok: [obraz.width, obraz.height],
+      srodek: piksel(12, 12),
+      okrag: [piksel(21, 12), piksel(2, 12), piksel(12, 21), piksel(12, 2)],
+      obwodka: [piksel(22, 12), piksel(1, 12), piksel(12, 22), piksel(12, 1)],
+    };
+  });
+  expect(piksele).toEqual({
+    bok: [24, 24],
+    srodek: "pusty",
+    okrag: Array(4).fill("ciemny"),
+    obwodka: Array(4).fill("biały"),
+  });
+});
+
+// Kreska domyślnej grubości ma 3 jednostki, więc jej brzeg leży 1,5 × przybliżenie pikseli od osi.
+for (const procent of [50, 100, 400] as const) {
+  test(`gumka usuwa tylko to, czego dotyka jej kółko, przy ${procent}%`, async ({ page }) => {
+    await otworzTablice(page);
+    if (procent !== 100) await dokrecDo(page, procent);
+    await wybierz(page, "Ołówek");
+    await przeciagnij(page, { x: 300, y: 360 }, { x: 900, y: 360 });
+    const daleko = { x: 450, y: 360 };
+    const grubosc = async () => (await przekroj(page, daleko)).grubosc;
+    await expect.poll(grubosc).toBeGreaterThan(0.15);
+
+    await wybierz(page, "Gumka");
+    const styk = 360 + 10 + (1.5 * procent) / 100;
+    await page.mouse.click(700, styk + 1);
+    await dwieKlatki(page);
+    expect(await grubosc(), "kreska 1 px za kółkiem zostaje").toBeGreaterThan(0.15);
+    await page.mouse.click(700, styk - 1);
+    await expect.poll(grubosc, "kreska 1 px w kółku znika").toBe(0);
+  });
+}
+
+// Promień jest zapisany w dwóch miejscach (kod gumki i obraz kursora), więc kto otworzy obraz, musi się o tym dowiedzieć.
+test("plik kursora gumki mówi w komentarzu, że jego kółko musi być równe promieniowi gumki", async ({ request }) => {
+  const plik = await (await request.get("/gumka-kursor.svg")).text();
+  const komentarze = (plik.match(/<!--[\s\S]*?-->/g) ?? []).join(" ");
+  expect(komentarze, "nazwa stałej z promieniem").toContain("PROMIEN");
+  expect(komentarze, "plik, w którym jest stała").toContain("gumka.ts");
+  expect(komentarze, "że obie wielkości mają być równe").toMatch(/równ/);
 });
