@@ -76,7 +76,7 @@ function pracaWKlatkach(zdarzenia: ZdarzenieSladu[]): Pick<Pomiar, "kod" | "malo
   return { kod: wKlatkach("RunTask").map((calosc, i) => calosc - malowanie[i]), malowanie };
 }
 
-function kwantyl(liczby: number[], czesc: number): number {
+export function kwantyl(liczby: number[], czesc: number): number {
   return [...liczby].sort((a, b) => a - b)[Math.floor(czesc * (liczby.length - 1))];
 }
 
