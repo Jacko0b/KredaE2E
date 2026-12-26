@@ -181,6 +181,34 @@ test("kursor znika po utracie połączenia", async ({ browser }) => {
   await expect(kursory(ola.page)).toHaveCount(0);
 });
 
+test("po skoku do widoku osoby jej kursor jest we właściwym miejscu ekranu", async ({ browser }) => {
+  const widoki: number[] = [];
+  const { ola, kuba } = await dwoje(browser, async (page) => {
+    page.on("websocket", (ws) =>
+      ws.on("framereceived", ({ payload }) => {
+        const { typ, x } = JSON.parse(payload.toString());
+        if (typ === "widok") widoki.push(x);
+      }),
+    );
+    await page.clock.install();
+  });
+  await zatrzymajZegar(ola.page);
+  await kuba.page.mouse.move(500, 300);
+  await kuba.page.mouse.wheel(100, 60);
+  await oczekujKursora(ola.page, { x: 600, y: 360 });
+  await expect.poll(() => widoki.at(-1), { message: "widok po przesunięciu dotarł" }).toBe(1000);
+  await ola.page.mouse.move(640, 360);
+  await ola.page.mouse.wheel(-300, -200);
+  await ola.page.clock.runFor(100);
+  await oczekujKursora(ola.page, { x: 900, y: 560 });
+
+  await obecnosc(ola.page).getByRole("button", { name: `Przejdź do widoku: ${kuba.nick}` }).click();
+  await ola.page.clock.runFor(3000);
+
+  // Okna mają ten sam rozmiar, więc po skoku widzę to samo miejsce pod tym samym punktem ekranu.
+  await oczekujKursora(ola.page, { x: 500, y: 300 });
+});
+
 /** Lista miejsc, które strona wysyła jako swój kursor. Dopisuje się sama. */
 function podsluchajKursor(page: Page): Punkt[] {
   const miejsca: Punkt[] = [];
@@ -351,6 +379,8 @@ test("własna mysz wysyłająca kursor nie odświeża paneli, a druga osoba go w
   const { ola, kuba } = await dwoje(browser, async (page) => {
     zatwierdzenia = await liczZatwierdzenia(page);
   });
+  // Widok drugiej osoby dochodzi osobno od listy osób i raz odświeża panel: jej wiersz staje się przyciskiem.
+  await expect(obecnosc(ola.page).getByRole("button", { name: `Przejdź do widoku: ${kuba.nick}` })).toBeVisible();
   await dwieKlatki(ola.page);
   const przed = await zatwierdzenia();
   expect(przed, "licznik renderowań nie działa").toBeGreaterThan(0);
