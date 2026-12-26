@@ -21,6 +21,7 @@ import { CIASTECZKO } from "./konta";
 import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
 import { SERWER, sprzatajPoTestach } from "./serwer";
 import {
+  dotyk,
   dwieKlatki,
   napisPrzyblizenia,
   otworzTablice,
@@ -179,26 +180,81 @@ test("kursor znika po utracie połączenia", async ({ browser }) => {
   await expect(kursory(ola.page)).toHaveCount(0);
 });
 
-test("karta wysyła kursor po ruchu myszy, a nieruszana go nie wysyła", async ({ page }) => {
-  let wyslane = 0;
+/** Lista miejsc, które strona wysyła jako swój kursor. Dopisuje się sama. */
+function podsluchajKursor(page: Page): Punkt[] {
+  const miejsca: Punkt[] = [];
   page.on("websocket", (ws) =>
     ws.on("framesent", ({ payload }) => {
-      if (JSON.parse(payload.toString()).typ === "kursor") wyslane++;
+      const { typ, x, y } = JSON.parse(payload.toString());
+      if (typ === "kursor") miejsca.push({ x, y });
     }),
   );
+  return miejsca;
+}
+
+test("karta wysyła kursor po ruchu myszy, a nieruszana go nie wysyła", async ({ page }) => {
+  const wyslane = podsluchajKursor(page);
   await page.clock.install();
   await otworzTablice(page);
   await oczekujPolaczenia(page);
   await zatrzymajZegar(page);
-  expect(wyslane, "przed pierwszym ruchem").toBe(0);
+  expect(wyslane, "przed pierwszym ruchem").toHaveLength(0);
 
   await page.mouse.move(500, 300);
-  await expect.poll(() => wyslane, { message: "po ruchu myszy" }).toBe(1);
+  await expect.poll(() => wyslane.length, { message: "po ruchu myszy" }).toBe(1);
 
   await page.setViewportSize({ width: 1100, height: 700 });
   // Mniej niż 30 sekund ciszy, po których tablica uznałaby połączenie za zerwane.
   await page.clock.runFor(25_000);
-  expect(wyslane, "bez dalszego ruchu").toBe(1);
+  expect(wyslane, "bez dalszego ruchu").toHaveLength(1);
+});
+
+test.describe("na ekranie dotykowym", () => {
+  test.use({ hasTouch: true });
+
+  test("palce, które ciągną tablicę, wskazują cały czas to samo jej miejsce", async ({ page }) => {
+    const wyslane = podsluchajKursor(page);
+    await page.clock.install();
+    await otworzTablice(page);
+    await oczekujPolaczenia(page);
+    await wybierz(page, "Łapka");
+    await zatrzymajZegar(page);
+    const ekran = await page.context().newCDPSession(page);
+    const palec = (id: number, x: number, y = 300) => ({ id, x, y });
+    // Po każdym kroku mija odstęp wysyłania, więc żadne miejsce nie ginie w ograniczeniu tempa.
+    const krok = async (typ: "touchStart" | "touchMove" | "touchEnd", ...palce: ReturnType<typeof palec>[]) => {
+      await dotyk(ekran, typ, ...palce);
+      await page.clock.runFor(150);
+    };
+    const poMyszy = { x: 6400, y: 3600 }; // `wybierz` odstawia mysz na środek okna
+    const oczekujMiejsc = (miejsca: Punkt[], opis: string) =>
+      expect.poll(() => wyslane, { message: opis }).toEqual([poMyszy, ...miejsca]);
+
+    // Przy 100% piksel to dziesięć jednostek zapisu, a lewy górny róg okna to początek tablicy.
+    await krok("touchStart", palec(1, 400));
+    for (const przesuniecie of [40, 60, 120, 130, 200, 260]) await krok("touchMove", palec(1, 400 + przesuniecie));
+    await krok("touchEnd");
+    // Następny gest zaczyna się gdzie indziej. Gdy jego miejsce dojdzie, wszystkie wcześniejsze już są na liście.
+    await krok("touchStart", palec(1, 560, 400));
+    await oczekujMiejsc([{ x: 4000, y: 3000 }, { x: 3000, y: 4000 }], "jeden palec");
+
+    // Rozsuwanie nierównymi krokami przybliża do 200% i przesuwa tablicę.
+    await krok("touchStart", palec(1, 560, 400), palec(2, 660, 400));
+    await krok("touchMove", palec(1, 530, 390), palec(2, 650, 390));
+    await krok("touchMove", palec(1, 500, 420), palec(2, 700, 420));
+    await expect(napisPrzyblizenia(page)).toHaveText("200%");
+    // Po podniesieniu pierwszego palca tablicę ciągnie drugi i to on wskazuje miejsce.
+    await krok("touchEnd", palec(1, 500, 420));
+    await krok("touchMove", palec(2, 770, 420));
+    await krok("touchMove", palec(2, 780, 450));
+    await krok("touchEnd");
+    await krok("touchStart", palec(1, 780, 550));
+    await oczekujMiejsc(
+      [{ x: 4000, y: 3000 }, { x: 3000, y: 4000 }, { x: 4000, y: 4000 }, { x: 4000, y: 4500 }],
+      "dwa palce",
+    );
+    await krok("touchEnd");
+  });
 });
 
 test("cudzy kursor nie przeszkadza w rysowaniu ani klikaniu i leży pod panelami", async ({ browser }) => {
