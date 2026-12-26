@@ -3,7 +3,8 @@
  * przeglądarki mają to samo okno i nie przesuwają widoku, więc ten sam punkt ekranu to ten sam punkt tablicy.
  * KRE-065: historia pomija to, czego serwer nie przyjął. Odmowę udaje pośrednik WebSocketu w przeglądarce, który zamiast
  * przekazać listę serwerowi odsyła „blad” z jej identyfikatorem.
- * Potrzebne są przyciski „Cofnij” i „Ponów” obok nazwy tablicy, z atrybutem disabled. Nowych data-testid nie trzeba.
+ * KRE-084: niedostępny przycisk ma aria-disabled, więc zostaje w kolejności Tab i zachowuje fokus z obrysem.
+ * Potrzebne są przyciski „Cofnij” i „Ponów” obok nazwy tablicy. Nowych data-testid nie trzeba.
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
@@ -17,8 +18,10 @@ import {
   wlasciciel,
   zaproszona,
 } from "./dwie-osoby";
+import { oczekujBladegoBezTla, oczekujFokusuNaNiedostepnym, przejdzTabDo } from "./przyciski";
 import { sprzatajPoTestach } from "./serwer";
 import {
+  dwieKlatki,
   narysujDlugaKreske,
   naKresce,
   narysuj,
@@ -169,6 +172,39 @@ test("przyciski obok nazwy cofają i ponawiają, a są nieaktywne, gdy nie ma cz
   await oczekujKoloru(page, CZARNY, naKresce(260));
   await expect(cofnij(page)).toBeEnabled();
   await expect(ponow(page)).toBeDisabled();
+});
+
+test.describe("klawiaturą i dotykiem", () => {
+  test.use({ hasTouch: true });
+
+  test("po ostatnim kroku fokus zostaje na „Cofnij” i „Ponów”, a naciskanie ich nic nie zmienia", async ({ page }) => {
+    await otworzTablice(page);
+    for (const przycisk of [cofnij(page), ponow(page)]) await oczekujBladegoBezTla(page, przycisk);
+    await wybierz(page, "Ołówek");
+    await narysuj(page, 260);
+    await oczekujKoloru(page, CZARNY, naKresce(260));
+
+    for (const [przycisk, drugi, oczekujSkutku] of [
+      [cofnij(page), ponow(page), () => oczekujPustki(page, naKresce(260))],
+      [ponow(page), cofnij(page), () => oczekujKoloru(page, CZARNY, naKresce(260))],
+    ] as const) {
+      await przejdzTabDo(page, przycisk);
+      await page.keyboard.press("Enter");
+      await oczekujSkutku();
+      await oczekujFokusuNaNiedostepnym(page, przycisk);
+
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Space");
+      await oczekujFokusuNaNiedostepnym(page, przycisk);
+      // Z force, bo inaczej Playwright czekałby, aż przycisk będzie dostępny.
+      await przycisk.click({ force: true });
+      await przycisk.tap({ force: true });
+      await dwieKlatki(page);
+      await oczekujSkutku();
+      await expect(przycisk).toBeDisabled();
+      await expect(drugi).toBeEnabled();
+    }
+  });
 });
 
 test("po cofnięciu i narysowaniu nowej kreski nie da się ponowić starej", async ({ page }) => {
