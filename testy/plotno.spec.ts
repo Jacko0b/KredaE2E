@@ -8,11 +8,9 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { KORZEN } from "./serwer";
 import { policzPiksele, type Wycinek } from "./piksele";
+import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
 import {
   dwieKlatki,
-  mierzKlatki,
-  narysujFale,
-  oczekujPlynnosci,
   otworzTablice,
   poziomo,
   prowadzPen,

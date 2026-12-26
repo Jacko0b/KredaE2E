@@ -5,12 +5,10 @@
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { farba, type Prostokat } from "./piksele";
+import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
 import {
   dotyk,
   dwieKlatki,
-  mierzKlatki,
-  narysujFale,
-  oczekujPlynnosci,
   otworzTablice,
   przeciagnij,
   type Punkt,
