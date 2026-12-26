@@ -5,7 +5,7 @@
  * „Osoby”. Bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { obecnosc, oczekujPolaczenia, przygotujRozlaczenie, stan } from "./dwie-osoby";
+import { obecnosc, oczekujPolaczenia, przygotujRozlaczenie, stan, zapytaj } from "./dwie-osoby";
 import { policzPiksele } from "./piksele";
 import {
   dwieKlatki,
@@ -184,7 +184,7 @@ test("próbki mają 44×44 px, a wybrana ma pierścień i aria-pressed", async (
   expect((await przekrojPoziomy(page, wPanelu(page, "Czerwony")))[12], "koło w swoim kolorze").toEqual([255, 0, 0]);
 });
 
-const DLUGA_NAZWA = "Plany na przyszły rok, pomysły zespołu i wszystko, co się jeszcze nie zmieściło";
+const DLUGA_NAZWA = "Plany na przyszły rok, pomysły zespołu i wszystko inne"; // blisko limitu 60 znaków
 
 function oczekujSrodkaWPoziomie(page: Page, { x, width }: Ramka) {
   expect(x + width / 2, "środek w poziomie").toBeCloseTo(page.viewportSize()!.width / 2, 0);
@@ -234,14 +234,11 @@ async function oczekujWolnegoMiejsca(page: Page, kiedy: string) {
 for (const [width, height, oczekujMiejsca] of OKNA) {
   test(`w oknie ${width}×${height} panel stoi przy pasku i niczego nie zasłania, także po rozłączeniu`, async ({ page }) => {
     // Długa nazwa daje najszerszy możliwy nagłówek.
-    await page.route(/\/api\/tablice\/[^/]+$/, async (route) => {
-      const odpowiedz = await route.fetch();
-      await route.fulfill({ response: odpowiedz, json: { ...(await odpowiedz.json()), nazwa: DLUGA_NAZWA } });
-    });
     const rozlacz = await przygotujRozlaczenie(page);
     await page.setViewportSize({ width, height });
     await otworzTablice(page);
     await oczekujPolaczenia(page);
+    await zapytaj(page, "PATCH", `/api${new URL(page.url()).pathname.replace("tablica", "tablice")}`, { nazwa: DLUGA_NAZWA });
     await rysowanie(page).click();
 
     const ramkaPanelu = await ramka(panel(page));
