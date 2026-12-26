@@ -238,3 +238,182 @@ test("druga osoba widzi kreskę w wybranym własnym kolorze", async ({ browser }
   await kuba.page.reload();
   await oczekujKreski(kuba.page, 310, FIOLET, 8);
 });
+
+/*
+ * KRE-054: każde narzędzie pamięta ostatni własny kolor. Zapis w „kreda.rysowanie” może nie mieć dla niego pola
+ * (starsza wersja). Czy okno wyboru jest otwarte, mówi pseudoklasa :open pola koloru. Nowych data-testid nie trzeba.
+ */
+const MIETOWY: Kolor = [0, 170, 136]; // #00aa88
+const BLADY_FIOLET: Kolor = [202, 177, 255]; // #7a3cff w zakreślaczu
+const BIALY: Kolor = [255, 255, 255];
+const CIEMNY: Kolor = [34, 34, 34]; // pierścień wybranego koloru
+
+const oczekujOkna = (page: Page, otwarte: boolean, kiedy: string) =>
+  expect.poll(() => wlasnyKolor(page).evaluate((e) => e.matches(":open")), { message: kiedy }).toBe(otwarte);
+
+/** Escape zamyka samo okno wyboru, a panel zostaje. */
+async function zamknijOkno(page: Page) {
+  await page.keyboard.press("Escape");
+  await oczekujOkna(page, false, "po Escape");
+  await expect(panelRysowania(page)).toBeVisible();
+}
+
+/** Środek kółka ma dany kolor, niezależnie od tego, czy to kółko jest wybrane. */
+async function oczekujSrodka(page: Page, kolor: Kolor) {
+  await oczekujKoloru(page, kolor, [await srodekWlasnegoKoloru(page)]);
+}
+
+/** Pierścień wybranego koloru otacza ten element (próbka ma 28 px, pierścień sięga 19 px od jej środka). */
+async function oczekujPierscienia(page: Page, element: ReturnType<typeof wPanelu>, jest: boolean) {
+  const { x, y, width, height } = (await element.boundingBox())!;
+  const nadProbka = { x: x + width / 2, y: y + height / 2 - 18 };
+  await oczekujKoloru(page, jest ? CIEMNY : BIALY, [nadProbka]);
+}
+
+/** Wybrany jest własny kolor: zaznaczone jest tylko kółko, a z próbek żadna. */
+async function oczekujWybranegoKolka(page: Page, kolor: string, naEkranie: Kolor) {
+  await page.mouse.move(0, 0); // najechanie ma własny pierścień
+  await oczekujWlasnego(page, kolor, naEkranie);
+  await oczekujPierscienia(page, wlasnyKolor(page), true);
+}
+
+/** Wybrana jest próbka z palety, a kółko nadal pokazuje dany kolor w środku. */
+async function oczekujProbkiPrzyWlasnym(page: Page, nazwa: string, srodek: Kolor) {
+  await page.mouse.move(0, 0);
+  await expect(wPanelu(page, nazwa)).toHaveAttribute("aria-pressed", "true");
+  await expect(panelRysowania(page).locator('button[aria-pressed="true"]')).toHaveCount(2); // narzędzie i próbka
+  await expect(wlasnyKolor(page).locator("..")).not.toHaveAttribute("aria-current", "true");
+  await oczekujSrodka(page, srodek);
+  await oczekujPierscienia(page, wPanelu(page, nazwa), true);
+  await oczekujPierscienia(page, wlasnyKolor(page), false);
+}
+
+for (const szerokosc of [390, 1440]) {
+  test(`własny kolor zostaje w kółku i wraca jednym kliknięciem, okno ${szerokosc} px`, async ({ page }) => {
+    await page.setViewportSize({ width: szerokosc, height: 800 });
+    await otworzTablice(page);
+    await otworzPanel(page);
+
+    await oczekujSrodka(page, BIALY);
+    await wlasnyKolor(page).click();
+    await oczekujOkna(page, true, "bez własnego koloru pierwsze kliknięcie otwiera okno");
+    await zamknijOkno(page);
+
+    await wlasnyKolor(page).fill("#00aa88");
+    await wPanelu(page, "Czarny").click();
+    await oczekujProbkiPrzyWlasnym(page, "Czarny", MIETOWY);
+    const pole = (await wlasnyKolor(page).boundingBox())!;
+    expect([pole.width, pole.height], "pole dotyku kółka").toEqual([44, 44]);
+    const srodek = wlasnyKolor(page).locator("..").locator("span span");
+    await expect(srodek, "obwódka środka").toHaveCSS("border-top-width", "1px");
+    await expect(srodek, "obwódka środka").toHaveCSS("border-top-color", "rgb(118, 118, 118)");
+
+    await wlasnyKolor(page).click();
+    await oczekujWybranegoKolka(page, "#00aa88", MIETOWY);
+    await oczekujOkna(page, false, "powrót do własnego koloru nie otwiera okna");
+
+    await wlasnyKolor(page).click();
+    await oczekujOkna(page, true, "kliknięcie wybranego kółka otwiera okno");
+    await zamknijOkno(page);
+
+    await zamknijPanel(page);
+    const [poczatek, ...reszta] = poziomo(200, 100, 300, 200);
+    await przeciagnij(page, poczatek, ...reszta);
+    await oczekujKoloru(page, MIETOWY, [{ x: 200, y: 200 }]);
+  });
+}
+
+test("klawiaturą kółko najpierw wraca do własnego koloru, a potem otwiera okno", async ({ page }) => {
+  await otworzTablice(page);
+  await otworzPanel(page);
+  await wlasnyKolor(page).fill("#00aa88");
+
+  for (const klawisz of ["Space", "Enter"]) {
+    await wPanelu(page, "Czarny").click();
+    await wlasnyKolor(page).focus();
+    await page.keyboard.press(klawisz);
+    await oczekujWlasnego(page, "#00aa88", MIETOWY);
+    await oczekujOkna(page, false, `${klawisz}: powrót do własnego koloru nie otwiera okna`);
+    await expect(wlasnyKolor(page)).toBeFocused();
+
+    await page.keyboard.press(klawisz);
+    await oczekujOkna(page, true, `${klawisz} na wybranym kółku otwiera okno`);
+    await zamknijOkno(page);
+  }
+});
+
+test.describe("własny kolor na ekranie dotykowym", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 800 } });
+
+  test("dotknięcie najpierw wraca do własnego koloru, a potem otwiera okno", async ({ page }) => {
+    await otworzTablice(page);
+    await otworzPanel(page);
+    await wlasnyKolor(page).fill("#00aa88");
+    await wPanelu(page, "Czarny").tap();
+
+    await wlasnyKolor(page).tap();
+    await oczekujWlasnego(page, "#00aa88", MIETOWY);
+    await oczekujOkna(page, false, "powrót do własnego koloru nie otwiera okna");
+
+    await wlasnyKolor(page).tap();
+    await oczekujOkna(page, true, "dotknięcie wybranego kółka otwiera okno");
+  });
+});
+
+test("ołówek i zakreślacz pamiętają osobne własne kolory, także po odświeżeniu", async ({ page }) => {
+  await otworzTablice(page);
+  await otworzPanel(page);
+  await wlasnyKolor(page).fill("#00aa88");
+  await wPanelu(page, "Czarny").click();
+  await wPanelu(page, "Zakreślacz").click();
+  await oczekujSrodka(page, BIALY);
+  await wlasnyKolor(page).fill("#7a3cff");
+  await wPanelu(page, "Różowy").click();
+
+  await page.reload();
+  await oczekujPolaczenia(page);
+  await otworzPanel(page);
+  await wPanelu(page, "Zakreślacz").click();
+  await oczekujProbkiPrzyWlasnym(page, "Różowy", BLADY_FIOLET);
+  await wPanelu(page, "Ołówek").click();
+  await oczekujProbkiPrzyWlasnym(page, "Czarny", MIETOWY);
+  await wlasnyKolor(page).click();
+  await oczekujWybranegoKolka(page, "#00aa88", MIETOWY);
+  await wPanelu(page, "Zakreślacz").click();
+  await wlasnyKolor(page).click();
+  await oczekujWybranegoKolka(page, "#7a3cff", BLADY_FIOLET);
+});
+
+test("zapis bez pola na własny kolor się wczytuje, a kolor spoza palety zostaje własnym", async ({ page }) => {
+  await otworzTablice(page);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "kreda.rysowanie",
+      JSON.stringify({ olowek: { kolor: "#00aa88", grubosc: 80 }, zakreslacz: { kolor: "#ff4081", grubosc: 320 } }),
+    ),
+  );
+  await page.reload();
+  await oczekujPolaczenia(page);
+  await otworzPanel(page);
+  await expect(suwakGrubosci(page, "ołówka")).toHaveValue("8");
+  await oczekujWybranegoKolka(page, "#00aa88", MIETOWY);
+  await wPanelu(page, "Czarny").click();
+  await oczekujProbkiPrzyWlasnym(page, "Czarny", MIETOWY);
+  await wlasnyKolor(page).click();
+  await oczekujWybranegoKolka(page, "#00aa88", MIETOWY);
+
+  await wPanelu(page, "Zakreślacz").click();
+  await oczekujWPanelu(page, "zakreślacza", "Różowy", 32);
+  await oczekujSrodka(page, BIALY);
+  await wlasnyKolor(page).click();
+  await oczekujOkna(page, true, "zakreślacz nie ma jeszcze własnego koloru");
+});
+
+test("własny kolor taki jak z palety nie blokuje okna wyboru", async ({ page }) => {
+  await otworzTablice(page);
+  await otworzPanel(page);
+  await wlasnyKolor(page).fill("#000000");
+  await expect(wPanelu(page, "Czarny")).toHaveAttribute("aria-pressed", "true");
+  await wlasnyKolor(page).click();
+  await oczekujOkna(page, true, "własny równy wybranemu: kliknięcie otwiera okno");
+});
