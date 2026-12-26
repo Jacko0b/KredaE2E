@@ -1,6 +1,6 @@
 /**
- * Wspólne dla testów z kilkoma przeglądarkami na jednej tablicy: zaproszone osoby, stan połączenia i kolor w punkcie
- * ekranu.
+ * Wspólne dla testów z kilkoma przeglądarkami na jednej tablicy: zaproszone osoby, stan połączenia, rozłączenie przez
+ * serwer i kolor w punkcie ekranu.
  */
 import { type Browser, expect, type Page } from "@playwright/test";
 import { nowaTablica, zalogujPrzegladarke } from "./konta";
@@ -37,6 +37,19 @@ export const stan = (page: Page) => obecnosc(page).getByRole("status");
 
 export async function oczekujPolaczenia(page: Page) {
   await expect(stan(page)).toContainText("Połączono");
+}
+
+/**
+ * Wywołaj przed otwarciem tablicy. Zwraca funkcję, która zamyka połączenie z kodem odmowy (1008): gdy tablica nadal jest
+ * dostępna, daje to stan „Rozłączono”.
+ */
+export async function przygotujRozlaczenie(page: Page) {
+  let rozlacz = async () => {};
+  await page.routeWebSocket(/\/api\/tablice\/[^/]+\/ws$/, (strona) => {
+    strona.connectToServer();
+    rozlacz = () => strona.close({ code: 1008 });
+  });
+  return () => rozlacz();
 }
 
 export function zapytaj(page: Page, metoda: string, adres: string, tresc?: object) {
