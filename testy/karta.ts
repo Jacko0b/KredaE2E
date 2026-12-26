@@ -22,6 +22,10 @@ type Wiadomosc = {
   id?: string;
   x?: number;
   y?: number;
+  karta?: number;
+  za?: number;
+  temu?: number;
+  osoby?: { karta: number; konto: number; nick: string }[];
   wersja?: number;
   odNowa?: boolean;
   dalej?: boolean;

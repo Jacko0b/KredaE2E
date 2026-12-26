@@ -5,18 +5,16 @@
  * Z projektu ekranu testy zakładają przycisk „Przejdź do widoku: nick” w wierszu osoby, przycisk „Wróć” i grupę
  * „Przybliżenie”, która po powrocie przyjmuje fokus, bez nowych data-testid.
  */
-import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zapytaj, zaproszona } from "./dwie-osoby";
+import { obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
-import { nowaOsoba } from "./konta";
+import { dolaczGoscia, oczekujKreskiW, pionowa, widok, zGosciem } from "./goscie";
 import { farba, policzPiksele, POLE, type Wycinek } from "./piksele";
 import { przejdzTabDo } from "./przyciski";
-import { SERWER, sprzatajPoTestach } from "./serwer";
+import { sprzatajPoTestach } from "./serwer";
 import {
   napisPrzyblizenia,
   otworzPanel,
-  otworzTablice,
   panelPrzyblizenia,
   panelRysowania,
   pasekNarzedzi,
@@ -40,54 +38,11 @@ const doWidoku = (page: Page, nick: string) =>
 
 const wroc = (page: Page) => page.getByRole("button", { name: "Wróć", exact: true });
 
-/** Okno testu (1280×720) przy 100% w dziesiątych częściach jednostki, więc skok tam daje dokładnie 100% i ten róg. */
-const widok = (x: number, y: number, temu = 0) => ({ typ: "widok", x, y, szerokosc: 12800, wysokosc: 7200, temu });
-
-/** Otwiera nową tablicę i dołącza do niej drugą osobę, która nie jest przeglądarką i sama nie wysyła widoku. */
-async function zGosciem(page: Page) {
-  await otworzTablice(page);
-  await oczekujPolaczenia(page);
-  return dolaczGoscia(page);
-}
-
-async function dolaczGoscia(page: Page) {
-  const tablica = page.url().split("/").pop()!;
-  const { klucz } = await zapytaj(page, "POST", `/api/tablice/${tablica}/zaproszenia`, { osoby: 1 });
-  const gosc = await nowaOsoba(SERWER);
-  const dolaczenie = await fetch(`${SERWER}/api/dolaczenie`, {
-    method: "POST",
-    headers: { Origin: SERWER, Cookie: gosc.cookie, "Content-Type": "application/json" },
-    body: JSON.stringify({ klucz }),
-  });
-  expect(dolaczenie.ok, `dołączenie: ${dolaczenie.status}`).toBe(true);
-  const otworzKarte = () => Karta.otworz({ adres: SERWER, tablica }, gosc);
-  return { nick: gosc.nick, karta: await otworzKarte(), otworzKarte };
-}
-
 /** Wysyła widok i czeka, aż dostanie go inna karta: bez tego serwer mógłby obsłużyć dwa połączenia w innej kolejności. */
 async function popatrz(kto: Karta, inna: Karta, x: number, temu = 0) {
   const od = inna.odebrane.length;
   kto.wyslij(widok(x, 0, temu));
   await inna.czekaj("widok u innej karty", () => inna.odebrane.slice(od).find((w) => w.typ === "widok" && w.x === x));
-}
-
-/** Pionowa kreska, którą okno o rogu (x, y) widzi przy 100% na ekranie w x = `naEkranie`, od y = 250 do 450. */
-const pionowa = (x: number, y: number, naEkranie: number) => ({
-  id: randomUUID(),
-  rodzaj: "kreska",
-  x: x + naEkranie * 10,
-  y: y + 2500,
-  przesuniecia: Array.from({ length: 20 }, () => [0, 100, 500]),
-  kolor: "#000000",
-  grubosc: 40,
-  krycie: 100,
-});
-
-/** Czeka, aż w wierszu ekranu y = 300 lewy brzeg kreski będzie w x = `cel`. */
-async function oczekujKreskiW(page: Page, cel: number) {
-  const brzeg = async () => (await farba(page, { x: 100, y: 300, width: 900, height: 1 }))?.x0 ?? -100;
-  // Kreska ma 4 px, więc jej lewy brzeg leży 2 px przed środkiem.
-  await expect.poll(async () => Math.abs((await brzeg()) - cel), `kreska w x = ${cel}`).toBeLessThanOrEqual(4);
 }
 
 /**
