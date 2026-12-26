@@ -177,10 +177,15 @@ test.describe("dotykiem", () => {
   });
 });
 
-test("komunikat o niezapisanej zmianie stoi osobno pod listą osób i zostaje po zwinięciu", async ({ page }) => {
-  // Serwer nie dostaje zmian: pośrednik sam je odrzuca.
+/**
+ * Otwiera tablicę z komunikatem o niezapisanej zmianie. Serwer nie dostaje zmian: pośrednik sam je odrzuca.
+ * Zwraca komunikat i funkcję, która rozłącza tak jak serwer kodem 1008.
+ */
+async function zOdrzuconaZmiana(page: Page) {
+  let rozlacz = async () => {};
   await page.routeWebSocket(/\/api\/tablice\/[^/]+\/ws$/, (strona) => {
     const serwer = strona.connectToServer();
+    rozlacz = () => strona.close({ code: 1008 });
     strona.onMessage((tekst) => {
       const { typ, id } = JSON.parse(tekst.toString());
       if (typ === "zmiana") strona.send(JSON.stringify({ typ: "blad", id, powod: "odmowa w teście" }));
@@ -194,6 +199,11 @@ test("komunikat o niezapisanej zmianie stoi osobno pod listą osób i zostaje po
 
   const komunikat = obecnosc(page).getByRole("alert");
   await expect(komunikat).toContainText("Nie udało się zapisać ostatniej zmiany.");
+  return { komunikat, rozlacz: () => rozlacz() };
+}
+
+test("komunikat o niezapisanej zmianie stoi osobno pod listą osób i zostaje po zwinięciu", async ({ page }) => {
+  const { komunikat } = await zOdrzuconaZmiana(page);
   await oczekujRozwinietego(page);
   await expect(obecnosc(page).getByRole("list").getByRole("alert")).toHaveCount(0);
   const lista = await ramka(obecnosc(page).getByRole("list"));
@@ -251,3 +261,25 @@ for (const [width, height] of [[600, 844], [667, 375]]) {
     await sprawdz("po rozłączeniu");
   });
 }
+
+// Oba kłopoty naraz zajmują najwięcej miejsca. Mierzone są karta i komunikat, bo mogą wystawać poza obszar „Osoby”.
+test("odrzucona zmiana i rozłączenie naraz mieszczą się nad panelem rysowania także w małym oknie", async ({ page }) => {
+  const { komunikat, rozlacz } = await zOdrzuconaZmiana(page);
+  await otworzPanel(page);
+  await rozlacz();
+  await expect(stan(page)).toHaveText("Rozłączono");
+  const polacz = obecnosc(page).getByRole("button", { name: "Połącz ponownie" });
+
+  for (const rozwiniety of ["true", "false"]) {
+    if ((await naglowek(page).getAttribute("aria-expanded")) !== rozwiniety) await naglowek(page).click();
+    for (const [width, height] of [[667, 375], [640, 360], [844, 390], [320, 568], [600, 844]]) {
+      await page.setViewportSize({ width, height });
+      for (const [nazwa, element] of Object.entries({ komunikat, polacz })) {
+        const kiedy = `${nazwa}, ${width}×${height}, rozwinięty: ${rozwiniety}`;
+        await expect(element, kiedy).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => odstep(element, panelRysowania(page)), { message: kiedy }).toBeGreaterThanOrEqual(8);
+      }
+      expect(await odstep(polacz, komunikat), "karta i komunikat nie nachodzą na siebie").toBeGreaterThanOrEqual(8);
+    }
+  }
+});

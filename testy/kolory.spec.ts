@@ -257,7 +257,7 @@ for (const [width, height, oczekujMiejsca] of OKNA) {
     expect(await ramka(panel(page)), "rozłączenie nie przesuwa panelu").toEqual(ramkaPanelu);
     expect(
       await obecnosc(page).evaluate((element) => element.scrollHeight - element.clientHeight),
-      "cały tekst „Obecności” jest widoczny bez przewijania",
+      "cały tekst obszaru „Osoby” jest widoczny bez przewijania",
     ).toBeLessThanOrEqual(0);
   });
 }
