@@ -17,7 +17,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
-import WebSocket from "ws";
 import {
   type Kolor,
   obecnosc,
@@ -29,12 +28,14 @@ import {
   zapytaj,
   zaproszona,
 } from "./dwie-osoby";
+import { Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO, HASLO, komenda, nowyNick } from "./konta";
 import { policzPiksele } from "./piksele";
 import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz } from "./serwer";
 import { przeciagnij, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
 
 sprzatajPoTestach();
+zamykajKartyPoTestach();
 
 // Każde konto liczy celowo powolny skrót hasła, a w jednym teście działają nawet trzy przeglądarki.
 test.describe.configure({ timeout: 90_000 });
@@ -75,24 +76,13 @@ async function oczekujTegoSamego(page: Page, wzor: Buffer) {
 /** Identyfikatory kresek, które serwer ma w okolicy rysunku, odczytane tak, jak czyta je nowa karta. */
 async function kreskiNaSerwerze(page: Page, id: string): Promise<string[]> {
   const ciasteczko = (await page.context().cookies()).find((c) => c.name === CIASTECZKO)!;
-  const ws = new WebSocket(`${SERWER.replace("http", "ws")}/api/tablice/${id}/ws`, {
-    headers: { Origin: SERWER, Cookie: `${CIASTECZKO}=${ciasteczko.value}` },
-  });
-  const kawalki = [0, 1].flatMap((x) => [0, 1].map((y) => ({ x, y, wersja: 0 })));
-  const kreski = new Set<string>();
-  let zostalo = kawalki.length;
-  await new Promise<void>((gotowe, blad) => {
-    ws.on("error", blad);
-    ws.on("open", () => ws.send(JSON.stringify({ typ: "kawalki", kawalki })));
-    ws.on("message", (dane) => {
-      const wiadomosc = JSON.parse(dane.toString());
-      if (wiadomosc.typ !== "kawalek") return;
-      for (const element of wiadomosc.elementy ?? []) kreski.add(element.id);
-      if (!wiadomosc.dalej && --zostalo === 0) gotowe();
-    });
-  });
-  ws.close();
-  return [...kreski];
+  const karta = await Karta.otworz({ adres: SERWER, tablica: id }, { cookie: `${CIASTECZKO}=${ciasteczko.value}` });
+  const kreski: string[] = [];
+  // Po kolei, bo nowa prośba zastępuje poprzednią.
+  for (const kawalek of [0, 1].flatMap((x) => [0, 1].map((y) => ({ x, y })))) {
+    kreski.push(...(await karta.wczytajCaly(kawalek)));
+  }
+  return [...new Set(kreski)];
 }
 
 /**
