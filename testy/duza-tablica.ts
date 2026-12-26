@@ -1,5 +1,5 @@
 /**
- * Tablica z 50 000 kresek dla testów limitów. Kreski są jak krótkie pociągnięcia pisma penem i leżą równo na 40×40
+ * Tablica z 50 000 kresek dla testów limitów. Kreski są jak krótkie pociągnięcia pisma penem i leżą losowo na 40×40
  * kawałkach wokół początku tablicy, tak gęsto jak w teście odczytu w magazynie serwera (szybkosc_test.go).
  */
 import { dodaj, Karta, kreska } from "./karta";
@@ -10,16 +10,16 @@ export const BOK_KAWALKA = 10240; // w dziesiątych częściach jednostki, jak w
 const BOK_TABLICY = 40 * BOK_KAWALKA;
 
 const LISTY = 400;
-const KRESEK_W_LISCIE = 125; // więcej nie zmieści się w wiadomości, która ma najwyżej 64 KB
+const KRESEK_W_LISCIE = 125; // razem około 55 KB, a wiadomość ma najwyżej 64 KB
 
-export type KreskaPisma = ReturnType<typeof kreskaPisma>;
+type KreskaPisma = ReturnType<typeof kreskaPisma>;
 
 /** Losowe liczby od 0 do 1, przy każdym uruchomieniu te same, więc błąd da się powtórzyć. */
 function kostka(ziarno: number) {
   return () => (ziarno = (ziarno * 48271) % 2147483647) / 2147483647;
 }
 
-/** 20 punktów z naciskiem: fala o szerokości około 70 i wysokości do 40 jednostek. */
+/** 20 punktów z naciskiem: fala o szerokości około 70 i wysokości do 30 jednostek. */
 function kreskaPisma(los: () => number) {
   const [faza, wysokosc] = [los() * 6, 40 + los() * 60];
   return {
@@ -34,7 +34,10 @@ function kreskaPisma(los: () => number) {
   };
 }
 
-/** Zapisuje kreski na nowej tablicy. Trwa to około pół minuty, więc wywołaj raz, w `beforeAll`. */
+/**
+ * Zapisuje kreski na nowej tablicy. Trwa to około pół minuty, bo tablica zapisuje listy po kolei, więc wywołaj raz,
+ * w `beforeAll`.
+ */
 export async function przygotujDuzaTablice() {
   const los = kostka(1);
   const osoba = await nowaOsoba(SERWER);
