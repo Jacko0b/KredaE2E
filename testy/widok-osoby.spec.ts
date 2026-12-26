@@ -7,16 +7,14 @@
  */
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zapytaj, zaproszona } from "./dwie-osoby";
+import { dolaczGoscia, obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zaproszona, zGosciem } from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
-import { nowaOsoba } from "./konta";
 import { farba, policzPiksele, POLE, type Wycinek } from "./piksele";
 import { przejdzTabDo } from "./przyciski";
-import { SERWER, sprzatajPoTestach } from "./serwer";
+import { sprzatajPoTestach } from "./serwer";
 import {
   napisPrzyblizenia,
   otworzPanel,
-  otworzTablice,
   panelPrzyblizenia,
   panelRysowania,
   pasekNarzedzi,
@@ -42,27 +40,6 @@ const wroc = (page: Page) => page.getByRole("button", { name: "Wróć", exact: t
 
 /** Okno testu (1280×720) przy 100% w dziesiątych częściach jednostki, więc skok tam daje dokładnie 100% i ten róg. */
 const widok = (x: number, y: number, temu = 0) => ({ typ: "widok", x, y, szerokosc: 12800, wysokosc: 7200, temu });
-
-/** Otwiera nową tablicę i dołącza do niej drugą osobę, która nie jest przeglądarką i sama nie wysyła widoku. */
-async function zGosciem(page: Page) {
-  await otworzTablice(page);
-  await oczekujPolaczenia(page);
-  return dolaczGoscia(page);
-}
-
-async function dolaczGoscia(page: Page) {
-  const tablica = page.url().split("/").pop()!;
-  const { klucz } = await zapytaj(page, "POST", `/api/tablice/${tablica}/zaproszenia`, { osoby: 1 });
-  const gosc = await nowaOsoba(SERWER);
-  const dolaczenie = await fetch(`${SERWER}/api/dolaczenie`, {
-    method: "POST",
-    headers: { Origin: SERWER, Cookie: gosc.cookie, "Content-Type": "application/json" },
-    body: JSON.stringify({ klucz }),
-  });
-  expect(dolaczenie.ok, `dołączenie: ${dolaczenie.status}`).toBe(true);
-  const otworzKarte = () => Karta.otworz({ adres: SERWER, tablica }, gosc);
-  return { nick: gosc.nick, karta: await otworzKarte(), otworzKarte };
-}
 
 /** Wysyła widok i czeka, aż dostanie go inna karta: bez tego serwer mógłby obsłużyć dwa połączenia w innej kolejności. */
 async function popatrz(kto: Karta, inna: Karta, x: number, temu = 0) {
