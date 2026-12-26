@@ -4,6 +4,7 @@
  * Potrzebuje grup (role="group") o nazwach „Narzędzia” i „Przybliżenie”, bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { najedz, przejdzTabDo, tlo } from "./przyciski";
 import { otworzTablice, panelPrzyblizenia as przyblizanie, pasekNarzedzi as pasek } from "./tablica";
 import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
@@ -23,24 +24,10 @@ async function otworzWOknie(page: Page, width: number, height: number) {
   await otworzTablice(page);
 }
 
-// Czeka na koniec przejścia koloru: odczyt przed nim dałby jeszcze stare tło. getAnimations() najpierw przelicza
-// style, więc widzi też przejście, które dopiero ma ruszyć.
-async function tlo(element: Locator) {
-  return element.evaluate(async (e) => {
-    await Promise.allSettled(e.getAnimations().map((animacja) => animacja.finished));
-    return getComputedStyle(e).backgroundColor;
-  });
-}
-
 // Chromium ustawia :hover po dotknięciu z opóźnieniem, już po powrocie z tap(), więc najpierw na to czekamy.
 async function dotknij(element: Locator) {
   await element.tap();
   await expect.poll(() => element.evaluate((e) => e.matches(":hover")), "przeglądarka oznaczyła dotknięty element").toBe(true);
-}
-
-async function najedz(page: Page, element: Locator) {
-  const { x, y, width, height } = await ramka(element);
-  await page.mouse.move(x + width / 2, y + height / 2);
 }
 
 async function oczekujZoltegoZObwodka(przycisk: Locator, obwodka: string, kiedy: string) {
@@ -228,13 +215,27 @@ test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest 
   // „Rysowanie” jest aktywne od wejścia, więc wybieramy je na końcu, po innym narzędziu.
   for (const nazwa of ["Łapka", "Gumka", "Rysowanie"]) {
     const przycisk = narzedzie(page, nazwa);
-    for (let i = 0; i < 30 && !(await przycisk.evaluate((e) => e === document.activeElement)); i++) {
-      await page.keyboard.press("Tab");
-    }
-    await expect(przycisk).toBeFocused();
+    await przejdzTabDo(page, przycisk);
     await expect(przycisk).not.toHaveCSS("outline-style", "none");
     await expect(przycisk).not.toHaveCSS("outline-width", "0px");
     await page.keyboard.press("Enter");
     await expect(przycisk).toHaveAttribute("aria-pressed", "true");
+  }
+});
+
+test("Tab zatrzymuje się na niedostępnych „Cofnij” i „Ponów”, a pomija narzędzia, których jeszcze nie ma", async ({
+  page,
+}) => {
+  await otworzTablice(page);
+  const odwiedzone = new Set<string>();
+  // Z zapasem: tyle naciśnięć obchodzi wszystkie elementy tablicy więcej niż raz.
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press("Tab");
+    odwiedzone.add(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""));
+  }
+  expect([...odwiedzone]).toEqual(expect.arrayContaining(["Cofnij", "Ponów", ...DZIALAJACE]));
+  for (const nazwa of NARZEDZIA.filter((n) => !DZIALAJACE.includes(n))) {
+    expect([...odwiedzone], "Tab pomija narzędzie, którego jeszcze nie ma").not.toContain(nazwa);
+    await expect(narzedzie(page, nazwa)).toBeDisabled();
   }
 });

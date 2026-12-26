@@ -19,6 +19,7 @@ import {
   rysowanie,
   wybierz,
 } from "./tablica";
+import { oczekujFokusuNaNiedostepnym, przejdzTabDo } from "./przyciski";
 import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
 // Okno 1280×720. Płótno zajmuje je całe, więc jego środek to środek okna.
@@ -164,6 +165,31 @@ test("przyciski przechodzą po progach względem środka ekranu, a na granicy s�
   expect(pomiedzy).toBeGreaterThan(100);
   expect(pomiedzy).toBeLessThan(150);
   await klikaj(powieksz(page), [pomiedzy < 125 ? 125 : 150]);
+});
+
+test("po dojściu klawiszem Enter do 400% i 50% fokus zostaje na przycisku, a dalsze naciskanie nic nie zmienia", async ({
+  page,
+}) => {
+  await otworzTablice(page);
+  for (const [przycisk, progi] of [
+    [powieksz(page), [125, 150, 200, 300, 400]],
+    [pomniejsz(page), [300, 200, 150, 125, 100, 75, 50]],
+  ] as const) {
+    await przejdzTabDo(page, przycisk);
+    for (const prog of progi) {
+      await page.keyboard.press("Enter");
+      await expect(napis(page)).toHaveText(`${prog}%`);
+    }
+    await oczekujFokusuNaNiedostepnym(page, przycisk);
+
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    // Z force, bo inaczej Playwright czekałby, aż przycisk będzie dostępny.
+    await przycisk.click({ force: true });
+    await dwieKlatki(page);
+    await expect(napis(page)).toHaveText(`${progi.at(-1)}%`);
+    await expect(przycisk).toBeDisabled();
+  }
 });
 
 test("Ctrl z kółkiem nie powiększa strony ani nad tablicą, ani nad panelami i oknem „Zaproś”", async ({ page }) => {
