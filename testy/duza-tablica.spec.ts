@@ -11,7 +11,7 @@ import {
   przygotujDuzaTablice,
   widoczneKawalki,
 } from "./duza-tablica";
-import type { Kawalek } from "./karta";
+import { Karta, type Kawalek } from "./karta";
 import { SERWER, sprzatajPoTestach } from "./serwer";
 import { dokrecDo, type Punkt } from "./tablica";
 
@@ -45,7 +45,7 @@ async function otworzLink(browser: Browser) {
 /** Ile milisekund od otwarcia linku na płótnie jest początek każdej kreski, która zaczyna się na ekranie. */
 async function czasDoRysunku(page: Page): Promise<number> {
   const poczatki = duza.kreski
-    .map(({ x, y }) => ({ x: Math.floor(x / 10), y: Math.floor(y / 10) })) // nowy widok zaczyna się w punkcie 0,0 i ma 100%
+    .map(({ x, y }) => ({ x: Math.floor(x / 10), y: Math.floor(y / 10) })) // widok zaczyna się w punkcie 0,0 i ma 100%
     .filter(({ x, y }) => x >= 0 && x < EKRAN.width && y >= 0 && y < EKRAN.height);
   // Płótno czyta sama strona w każdej klatce, bo zrzut ekranu trwałby dłużej niż to, co mierzymy.
   const czas = await page.waitForFunction(
@@ -84,7 +84,7 @@ test("na tablicy z 50 000 kresek widoczny fragment przychodzi przed zapasem, od 
   const { page, porcje } = await otworzLink(browser);
   await oczekujWidocznych(() => porcje, widoczneKawalki({ x: 0, y: 0 }, 1));
 
-  // Tablica otwiera się zawsze przy 100%, więc wejście przy 50% zastępuje skok w miejsce, którego karta jeszcze nie zna.
+  // Nowa tablica otwiera się przy 100%, więc wejście przy 50% zastępuje skok w miejsce, którego karta jeszcze nie zna.
   // Róg nie leży na granicy kawałków, żeby na ekranie było ich jak najwięcej: 5×4.
   const rog = { x: 8.5, y: 7.95 };
   const widoczne = widoczneKawalki(rog, 0.5);
@@ -96,8 +96,23 @@ test("na tablicy z 50 000 kresek widoczny fragment przychodzi przed zapasem, od 
   await oczekujWidocznych(() => porcje.filter(({ kawalek }) => kawalek.x > 4), widoczne);
 });
 
+/** Poprzedni test zostawił tablicę daleko od początku, a na niego liczy pomiar czasu, więc właściciel tam wraca. */
+async function zostawNaPoczatku() {
+  const karta = await Karta.otworz({ adres: SERWER, tablica: duza.tablica }, duza.osoba);
+  const [szerokosc, wysokosc] = [EKRAN.width * 10, EKRAN.height * 10];
+  karta.wyslij({ typ: "widok", x: 0, y: 0, szerokosc, wysokosc, przyblizenie: 1 });
+  await expect
+    .poll(async () => {
+      const odpowiedz = await fetch(`${SERWER}/api/tablice/${duza.tablica}`, { headers: { Cookie: duza.osoba.cookie } });
+      return (await odpowiedz.json()).ostatniWidok;
+    })
+    .toEqual({ x: szerokosc / 2, y: wysokosc / 2, przyblizenie: 1 });
+  karta.ws.close();
+}
+
 test("na tablicy z 50 000 kresek rysunek widać najpóźniej sekundę po otwarciu linku", async ({ browser }) => {
   // Limit dotyczy niezajętego komputera. Cudza praca może czas tylko wydłużyć, więc liczy się najszybsze z otwarć.
+  await zostawNaPoczatku();
   const czasy: number[] = [];
   for (let i = 0; i < 5; i++) {
     const { page } = await otworzLink(browser);
