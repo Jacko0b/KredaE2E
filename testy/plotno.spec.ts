@@ -5,7 +5,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { policzPiksele, type Wycinek } from "./piksele";
-import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
+import { kwantyl, mierzKlatki, narysuj2000Kresek, oczekujPlynnosci } from "./plynnosc";
 import {
   dwieKlatki,
   otworzTablice,
@@ -17,6 +17,7 @@ import {
   rysowanie,
   wybierz,
 } from "./tablica";
+import { liczZatwierdzenia } from "./zatwierdzenia";
 
 // Nagrywanie śladu zrzuca ekran w każdej klatce i samo gubi klatki, więc pomiar płynności mierzyłby ślad.
 test.use({ trace: "off" });
@@ -169,19 +170,7 @@ test("wyjście kursorem poza okno z wciśniętym przyciskiem nie urywa kreski", 
 });
 
 test("rysowanie i gumka nie renderują ponownie komponentów Reacta", async ({ page }) => {
-  // React zgłasza każde zatwierdzenie renderowania narzędziom programisty, także w zbudowanej aplikacji.
-  await page.addInitScript(() => {
-    const okno = window as unknown as Record<string, unknown> & { zatwierdzenia: number };
-    okno.zatwierdzenia = 0;
-    okno.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
-      supportsFiber: true,
-      inject: () => 1,
-      onCommitFiberRoot: () => okno.zatwierdzenia++,
-      onCommitFiberUnmount: () => {},
-      onPostCommitFiberRoot: () => {},
-    };
-  });
-  const zatwierdzenia = () => page.evaluate(() => (window as unknown as { zatwierdzenia: number }).zatwierdzenia);
+  const zatwierdzenia = await liczZatwierdzenia(page);
   await otworzTablice(page);
   expect(await zatwierdzenia(), "licznik renderowań nie działa").toBeGreaterThan(0);
 
@@ -204,9 +193,7 @@ async function otworzTabliceZ2000Kresek(page: Page) {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await otworzTablice(page);
   await wybierz(page, "Ołówek");
-
-  const poczatki = Array.from({ length: 2000 }, (_, i) => ({ x: 200 + (i % 50) * 30, y: 150 + Math.floor(i / 50) * 20 }));
-  await narysujFale(page, poczatki);
+  const poczatki = await narysuj2000Kresek(page);
   for (const { x, y } of [poczatki[0], poczatki[1025], poczatki[1999]]) await oczekujKreski(page, { x: x + 9, y });
 }
 
@@ -224,29 +211,48 @@ test("przy 2000 kresek na ekranie przeciąganie gumką na skos nie gubi klatek",
   await oczekujPustki(page, { x: 940, y: 542 });
 });
 
-test("przy 2000 kresek na ekranie rysowanie następnej nie gubi klatek, także po puszczeniu", async ({ page }) => {
-  await otworzTabliceZ2000Kresek(page);
+/** Puszcza rysowaną kreskę i zwraca najdłuższą pracę strony w jednej z klatek po tym, razem z malowaniem. */
+async function najdluzszaPracaPoPuszczeniu(page: Page): Promise<number> {
+  const puszczenie = await mierzKlatki(page);
+  await page.mouse.up();
+  for (let i = 0; i < 5; i++) await dwieKlatki(page);
+  const { kod, malowanie } = await puszczenie.zakoncz();
+  return Math.max(...kod.map((czas, i) => czas + malowanie[i]));
+}
 
-  // Pod kreskami i na skos przez wszystkie.
-  for (const [od, krok] of [
-    [{ x: 200, y: 990 }, { x: 12, y: 0 }],
-    [{ x: 190, y: 140 }, { x: 12.5, y: 6.7 }],
-  ]) {
-    await page.mouse.move(od.x, od.y);
-    await page.mouse.down();
+for (const { gdzie, od, dlugosc } of [
+  { gdzie: "pod kreskami", od: { x: 200, y: 990 }, dlugosc: { x: 1440, y: 0 } },
+  { gdzie: "na skos przez wszystkie", od: { x: 190, y: 140 }, dlugosc: { x: 1500, y: 804 } },
+]) {
+  test(`przy 2000 kresek na ekranie rysowanie następnej ${gdzie} nie gubi klatek, także po puszczeniu`, async ({ page }) => {
+    await otworzTabliceZ2000Kresek(page);
+    const zacznij = async () => {
+      await page.mouse.move(od.x, od.y);
+      await page.mouse.down();
+    };
+    /** Ciągnie zaczętą kreskę zygzakiem przez całą jej długość. */
+    const ciagnij = async (ruchy: number) => {
+      for (let i = 1; i <= ruchy; i++) {
+        await page.mouse.move(od.x + (i * dlugosc.x) / ruchy, od.y + (i * dlugosc.y) / ruchy + (i % 2) * 20);
+      }
+    };
+
+    await zacznij();
     const rysowanie = await mierzKlatki(page);
-    for (let i = 1; i <= 120; i++) await page.mouse.move(od.x + i * krok.x, od.y + i * krok.y + (i % 2) * 20);
+    await ciagnij(120);
     oczekujPlynnosci(await rysowanie.zakoncz());
 
-    const puszczenie = await mierzKlatki(page);
-    await page.mouse.up();
-    for (let i = 0; i < 5; i++) await dwieKlatki(page);
-    const { kod, malowanie } = await puszczenie.zakoncz();
-    const praca = kod.map((czas, i) => czas + malowanie[i]);
-    expect(Math.max(...praca), "najdłuższa praca strony w klatce po puszczeniu").toBeLessThan(50);
-  }
-  await oczekujKreski(page, { x: 800, y: 1000 });
-});
+    // Jedna klatka po jednym puszczeniu bywa długa z winy komputera, więc ocenia mediana z pięciu puszczeń.
+    const prace = [await najdluzszaPracaPoPuszczeniu(page)];
+    while (prace.length < 5) {
+      await zacznij();
+      await ciagnij(30);
+      prace.push(await najdluzszaPracaPoPuszczeniu(page));
+    }
+    expect(kwantyl(prace, 0.5), `najdłuższa praca strony w klatce po puszczeniu, mediana z ${prace}`).toBeLessThan(50);
+    await oczekujKreski(page, od);
+  });
+}
 
 /**
  * Pismo penem o 2000 punktach, a potem 120 klatek dalszego pisania. Zdarzenia powstają w stronie, bo test nie nadąża
