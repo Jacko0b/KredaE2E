@@ -66,10 +66,14 @@ export function zapytajZeStrony(page: Page, metoda: string, adres: string, tresc
 
 /**
  * Zakłada konto komendą i loguje przeglądarkę. Strona /zdrowie ma ten sam adres co aplikacja, ale jej nie
- * uruchamia, więc test sam decyduje, który ekran otworzy jako zalogowana osoba.
+ * uruchamia, więc test sam decyduje, który ekran otworzy jako zalogowana osoba. Bez podanego nicku losuje krótki.
  */
-export async function zalogujPrzegladarke(page: Page, adres = SERWER, dane = process.env.KREDA_DANE): Promise<string> {
-  const nick = nowyNick();
+export async function zalogujPrzegladarke(
+  page: Page,
+  adres = SERWER,
+  dane = process.env.KREDA_DANE,
+  nick = nowyNick(),
+): Promise<string> {
   komenda("konto", nick, HASLO, dane);
   await page.goto(`${adres}/zdrowie`);
   const { ok } = await zapytajZeStrony(page, "POST", "/api/logowanie", JSON.stringify({ nick, haslo: HASLO }));
