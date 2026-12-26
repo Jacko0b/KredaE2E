@@ -4,7 +4,6 @@ import { defineConfig, devices } from "@playwright/test";
 export default defineConfig({
   testDir: "testy",
   outputDir: ".wyniki/playwright",
-  snapshotPathTemplate: "wzorce/{testFilePath}/{arg}{ext}",
   timeout: 30_000,
   forbidOnly: true,
   retries: 0, // test, który przechodzi co drugi raz, jest zepsuty: trzeba go naprawić, a nie powtarzać

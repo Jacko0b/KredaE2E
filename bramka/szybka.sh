@@ -28,7 +28,7 @@ cd "$KORZEN/KredaClient"
 krok "klient: paczki" paczki
 krok "klient: typy" npx tsc -b
 krok "klient: eslint" npm run lint
-if jq -e .scripts.test package.json >/dev/null; then krok "klient: testy jednostkowe" npm test; fi
+krok "klient: testy jednostkowe" npm test
 
 cd "$KORZEN/KredaE2E"
 krok "e2e: paczki" paczki
