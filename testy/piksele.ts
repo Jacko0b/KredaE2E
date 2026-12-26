@@ -28,8 +28,8 @@ export async function policzPiksele<Wynik, Dane = undefined>(
   licz: (obraz: Piksele, dane: Dane) => Wynik,
   dane?: Dane,
 ) {
-  // Panel „Obecność” leży nad tablicą, a jego tekst wyglądałby przy szukaniu farby jak kreska.
-  const obecnosc = page.getByRole("region", { name: "Obecność" });
+  // Panel „Osoby” leży nad tablicą, a jego tekst wyglądałby przy szukaniu farby jak kreska.
+  const obecnosc = page.getByRole("region", { name: "Osoby" });
   const zrzut = await page.screenshot({ clip: wycinek, mask: [obecnosc], maskColor: "white" });
   const obraz = await page.evaluateHandle(async (dane): Promise<Piksele> => {
     const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
