@@ -104,6 +104,11 @@ export async function zaproszona(
 export async function zGosciem(page: Page) {
   await otworzTablice(page);
   await oczekujPolaczenia(page);
+  return dolaczGoscia(page);
+}
+
+/** Dołącza do otwartej tablicy kolejną osobę, która nie jest przeglądarką. */
+export async function dolaczGoscia(page: Page) {
   const tablica = page.url().split("/").pop()!;
   const { klucz } = await zapytaj(page, "POST", `/api/tablice/${tablica}/zaproszenia`, { osoby: 1 });
   const gosc = await nowaOsoba(SERWER);
