@@ -33,6 +33,14 @@ export async function oczekujPustki(page: Page, punkty: Punkt[]) {
   }
 }
 
+/** Chowa cudze kursory w testach, które sprawdzają piksele samego rysunku. Wywołaj przed otwarciem strony. */
+export const bezKursorow = (page: Page) =>
+  page.addInitScript(() => {
+    const arkusz = new CSSStyleSheet(); // zwykły <style> blokuje Content-Security-Policy
+    arkusz.replaceSync(".kursory { visibility: hidden }");
+    document.adoptedStyleSheets = [arkusz];
+  });
+
 export const obecnosc = (page: Page) => page.getByRole("region", { name: "Osoby" });
 export const stan = (page: Page) => obecnosc(page).getByRole("status");
 

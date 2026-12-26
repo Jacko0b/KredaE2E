@@ -16,6 +16,7 @@
 import { join } from "node:path";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
+  bezKursorow,
   CZERWONY,
   type Kolor,
   obecnosc,
@@ -578,7 +579,7 @@ test.describe("kreska na ekranie dotykowym", () => {
 
   for (const [opis, dlugosc] of [["po 200 px", 200], ["zaraz na początku", 15]] as const) {
     test(`kreska przerwana drugim palcem ${opis} znika u innych w ciągu sekundy`, async ({ browser }) => {
-      const { ola, ekran } = await kubaIOla(browser);
+      const { ola, ekran } = await kubaIOla(browser, bezKursorow);
       const koniec = 250 + dlugosc;
 
       await dotyk(ekran, "touchStart", palec(1, 250));

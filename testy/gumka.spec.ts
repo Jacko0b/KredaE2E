@@ -6,6 +6,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import {
+  bezKursorow,
   CZERWONY,
   type Kolor,
   obecnosc,
@@ -67,9 +68,12 @@ function podsluch() {
 test("jedno przeciągnięcie gumką usuwa całe kreski jedną zmianą, u innych po puszczeniu i na stałe", async ({
   browser,
 }) => {
-  const ola = await wlasciciel(browser);
+  const ola = await wlasciciel(browser, {}, bezKursorow);
   const siec = podsluch();
-  const kuba = await zaproszona(browser, ola, {}, siec.podlacz);
+  const kuba = await zaproszona(browser, ola, {}, async (page) => {
+    await siec.podlacz(page);
+    await bezKursorow(page);
+  });
   await oczekujPolaczenia(ola.page);
   await oczekujPolaczenia(kuba.page);
 
