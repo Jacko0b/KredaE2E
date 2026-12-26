@@ -3,18 +3,23 @@
  * kolejności przychodzą kawałki i po jakim czasie od otwarcia linku widać rysunek.
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { BOK_KAWALKA, przygotujDuzaTablice } from "./duza-tablica";
+import {
+  BOK_KAWALKA,
+  type DuzaTablica,
+  EKRAN,
+  przegladarkaWlasciciela,
+  przygotujDuzaTablice,
+  widoczneKawalki,
+} from "./duza-tablica";
 import type { Kawalek } from "./karta";
-import { nowaPrzegladarka, SERWER, sprzatajPoTestach } from "./serwer";
+import { SERWER, sprzatajPoTestach } from "./serwer";
 import { dokrecDo, type Punkt } from "./tablica";
-
-const EKRAN = { width: 1920, height: 1080 };
 
 sprzatajPoTestach();
 // Nagrywanie śladu zrzuca ekran w każdej klatce, więc wydłużałoby mierzony czas.
 test.use({ trace: "off" });
 
-let duza: Awaited<ReturnType<typeof przygotujDuzaTablice>>;
+let duza: DuzaTablica;
 test.beforeAll(async () => {
   test.setTimeout(180_000);
   duza = await przygotujDuzaTablice();
@@ -24,10 +29,7 @@ type Porcja = { kawalek: Kawalek; bajty: number; elementy: string[] };
 
 /** Otwiera link do tablicy w przeglądarce z pustą pamięcią. `porcje` to kawałki w kolejności, w jakiej przychodzą. */
 async function otworzLink(browser: Browser) {
-  const page = await nowaPrzegladarka(browser, { viewport: EKRAN });
-  const [name, value] = duza.osoba.cookie.split("=");
-  // Playwright przyjmuje ciasteczko „__Host-” tylko z adresem https, a przeglądarka wysyła je także na http://localhost.
-  await page.context().addCookies([{ name, value, url: SERWER.replace("http:", "https:") }]);
+  const page = await przegladarkaWlasciciela(browser, duza);
   const porcje: Porcja[] = [];
   page.on("websocket", (ws) =>
     ws.on("framereceived", ({ payload }) => {
@@ -60,19 +62,6 @@ async function czasDoRysunku(page: Page): Promise<number> {
     { polling: "raf" },
   );
   return (await czas.jsonValue()) as number;
-}
-
-/** Kawałki na ekranie, którego lewy górny róg leży w `rog`, od środka ekranu. Róg jest podany w kawałkach. */
-function widoczneKawalki(rog: Punkt, przyblizenie: number): Kawalek[] {
-  const kawalkow = (piksele: number) => (piksele * 10) / przyblizenie / BOK_KAWALKA;
-  const [szerokosc, wysokosc] = [kawalkow(EKRAN.width), kawalkow(EKRAN.height)];
-  const odSrodka = ({ x, y }: Kawalek) =>
-    Math.hypot(x + 0.5 - (rog.x + szerokosc / 2), y + 0.5 - (rog.y + wysokosc / 2));
-  const kawalki: Kawalek[] = [];
-  for (let x = Math.floor(rog.x); x < rog.x + szerokosc; x++) {
-    for (let y = Math.floor(rog.y); y < rog.y + wysokosc; y++) kawalki.push({ x, y });
-  }
-  return kawalki.sort((a, b) => odSrodka(a) - odSrodka(b));
 }
 
 /** Pierwsze przychodzą wszystkie widoczne kawałki, od środka, z kompletem kresek i w limicie bajtów. */
