@@ -29,9 +29,9 @@ import {
 } from "./dwie-osoby";
 import { Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO, HASLO, komenda, nowyNick } from "./konta";
-import { policzPiksele } from "./piksele";
+import { farba, policzPiksele } from "./piksele";
 import { katalogTymczasowy, SERWER, sprzatajPoTestach, STRONA, uruchom, zakoncz } from "./serwer";
-import { naKresce, narysuj, przeciagnij, wybierz, wybierzWPanelu } from "./tablica";
+import { dotyk, dwieKlatki, naKresce, narysuj, przeciagnij, wybierz, wybierzWPanelu } from "./tablica";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -554,4 +554,65 @@ test("osoba usunięta z tablicy widzi komunikat i nie dostaje nowych zmian", asy
   await expect(kuba.page.getByRole("button", { name: "Moje tablice" }).or(
     kuba.page.getByRole("link", { name: "Moje tablice" }),
   )).toBeVisible();
+});
+
+// KRE-049: kreska rysowana palcem u Kuby, oglądana przez Olę.
+test.describe("kreska na ekranie dotykowym", () => {
+  test.use({ hasTouch: true });
+
+  const Y = 300;
+  const palec = (id: number, x: number) => ({ id, x, y: Y });
+
+  /** Kuba z czerwonym ołówkiem na ekranie dotykowym i Ola na tej samej tablicy. */
+  async function kubaIOla(browser: Browser, przygotujOle?: (page: Page) => Promise<unknown>) {
+    const kuba = await wlasciciel(browser);
+    const ola = await zaproszona(browser, kuba, {}, przygotujOle);
+    for (const { page } of [kuba, ola]) await oczekujPolaczenia(page);
+    await wybierzWPanelu(kuba.page, "Ołówek", "Czerwony");
+    return { kuba, ola, ekran: await kuba.page.context().newCDPSession(kuba.page) };
+  }
+
+  for (const [opis, dlugosc] of [["po 200 px", 200], ["zaraz na początku", 15]] as const) {
+    test(`kreska przerwana drugim palcem ${opis} znika u innych w ciągu sekundy`, async ({ browser }) => {
+      const { ola, ekran } = await kubaIOla(browser);
+      const koniec = 250 + dlugosc;
+
+      await dotyk(ekran, "touchStart", palec(1, 250));
+      for (let i = 1; i <= 5; i++) await dotyk(ekran, "touchMove", palec(1, 250 + (dlugosc * i) / 5));
+      await oczekujKoloru(ola.page, CZERWONY, [{ x: koniec - 5, y: Y }]);
+
+      await dotyk(ekran, "touchStart", palec(1, koniec), palec(2, 700));
+      await dotyk(ekran, "touchEnd");
+      await expect.poll(() => farba(ola.page), { message: "przerwana kreska u Oli", timeout: 1000 }).toBeNull();
+    });
+  }
+
+  test("dokończona kreska nie znika u innych, zanim przyjdzie z serwera gotowa", async ({ browser }) => {
+    // Gotowa kreska czeka w pośredniku, więc to, co Ola widzi w tym czasie, to nadal kreska z ruchu na żywo.
+    let gotowa: (() => void) | undefined;
+    const { kuba, ola, ekran } = await kubaIOla(browser, (page) =>
+      page.routeWebSocket(/\/api\/tablice\/[^/]+\/ws$/, (strona) => {
+        const serwer = strona.connectToServer();
+        serwer.onMessage((dane) => {
+          if (JSON.parse(dane.toString()).typ === "zmiana") gotowa = () => strona.send(dane);
+          else strona.send(dane);
+        });
+      }),
+    );
+
+    await dotyk(ekran, "touchStart", palec(1, 250));
+    for (let x = 300; x <= 750; x += 50) await dotyk(ekran, "touchMove", palec(1, x));
+    await oczekujKoloru(ola.page, CZERWONY, naKresce(Y));
+    await dotyk(ekran, "touchEnd");
+    await oczekujKoloru(kuba.page, CZERWONY, naKresce(Y));
+
+    // Serwer obsługuje wiadomości karty po kolei, więc wszystko, co Kuba wysłał przed zmianą, Ola już dostała.
+    await expect.poll(() => gotowa !== undefined, { message: "gotowa kreska dotarła do pośrednika" }).toBe(true);
+    await dwieKlatki(ola.page);
+    await oczekujKoloru(ola.page, CZERWONY, naKresce(Y));
+
+    gotowa!();
+    await dwieKlatki(ola.page);
+    await oczekujKoloru(ola.page, CZERWONY, naKresce(Y));
+  });
 });

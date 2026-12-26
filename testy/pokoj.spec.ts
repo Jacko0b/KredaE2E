@@ -129,6 +129,29 @@ test("patrzący na ten sam kawałek widzą kreskę w trakcie i po zakończeniu, 
   expect(rysunekIzy).toHaveLength(1);
 });
 
+// KRE-049: `{"typ": "porzuc", "id"}` mówi, że autor zrezygnował z kreski, której części wysłał w `punkty`. Inne karty
+// dostają to samo z numerem karty autora.
+test("porzuconą kreskę serwer zgłasza innym kartom, a wiadomość z błędnym identyfikatorem odrzuca", async () => {
+  const { miejsce, osoby } = await tablicaZOsobami(2);
+  const [ola, kuba] = await otworzKarty(miejsce, osoby);
+  for (const karta of [ola, kuba]) await karta.patrz([TU]);
+
+  const { rodzaj: _, ...punkty } = kreska(TU);
+  ola.wyslij({ typ: "punkty", ...punkty });
+  const { karta: numerOli } = (await kuba.wiadomosc("punkty Oli", (w) => w.typ === "punkty")) as { karta?: number };
+
+  for (const zla of [{ typ: "porzuc" }, { typ: "porzuc", id: "kreska" }]) {
+    const od = ola.odebrane.length;
+    ola.wyslij(zla);
+    await ola.czekaj(`błąd po ${JSON.stringify(zla)}`, () => ola.odebrane.slice(od).find((w) => w.typ === "blad"));
+  }
+  ola.wyslij({ typ: "porzuc", id: punkty.id });
+  await kuba.wiadomosc("porzucona kreska Oli", (w) => w.typ === "porzuc");
+  // Kuba dostaje tylko poprawną wiadomość, a autorka żadnej.
+  expect(kuba.odebrane.filter((w) => w.typ === "porzuc")).toEqual([{ typ: "porzuc", karta: numerOli, id: punkty.id }]);
+  expect(ola.odebrane.filter((w) => w.typ === "porzuc")).toEqual([]);
+});
+
 test("potwierdzona zmiana jest w bazie po natychmiastowym zabiciu serwera", async () => {
   const dane = katalogTymczasowy();
   const pierwszy = await uruchom({ dane });
