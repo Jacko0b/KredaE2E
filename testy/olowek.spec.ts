@@ -6,6 +6,7 @@ import { sprzatajPoTestach } from "./serwer";
 import {
   dwieKlatki,
   napisPrzyblizenia,
+  narysujDlugaKreske,
   otworzTablice,
   panelPrzyblizenia,
   poziomo,
@@ -197,28 +198,6 @@ test("samo kliknięcie ołówkiem zostawia kropkę u obu osób, także po odświ
   await kuba.page.reload();
   await oczekujKropki(kuba.page);
 });
-
-/**
- * Zygzak o 4000 ostrych wierzchołków, więc żadnego punktu nie da się usunąć i kreska musi się podzielić.
- * Zdarzenia powstają w stronie, bo wysłanie tylu z testu trwałoby minuty.
- */
-async function narysujDlugaKreske(page: Page) {
-  await page.evaluate(() => {
-    const cel = document.elementFromPoint(640, 310)!;
-    const zdarzenie = (typ: string, i: number, coalescedEvents: PointerEvent[] = []) =>
-      new PointerEvent(typ, {
-        pointerId: 1,
-        pointerType: "mouse",
-        clientX: 200 + i * 0.2,
-        clientY: i % 2 ? 320 : 300,
-        bubbles: true,
-        coalescedEvents,
-      });
-    cel.dispatchEvent(zdarzenie("pointerdown", 0));
-    cel.dispatchEvent(zdarzenie("pointermove", 4000, Array.from({ length: 4000 }, (_, i) => zdarzenie("pointermove", i + 1))));
-    cel.dispatchEvent(zdarzenie("pointerup", 4000));
-  });
-}
 
 test("bardzo długa kreska bez przerwy zapisuje się w całości", async ({ browser }) => {
   const ola = await wlasciciel(browser);
