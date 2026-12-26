@@ -29,7 +29,7 @@ import {
 } from "./dwie-osoby";
 import { Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO, HASLO, komenda, nowyNick } from "./konta";
-import { farba, policzPiksele } from "./piksele";
+import { farba, policzPiksele, przerwyWDolnymObrysie } from "./piksele";
 import { katalogTymczasowy, SERWER, sprzatajPoTestach, STRONA, uruchom, zakoncz } from "./serwer";
 import { dotyk, dwieKlatki, naKresce, narysuj, przeciagnij, wybierz, wybierzWPanelu } from "./tablica";
 
@@ -487,6 +487,9 @@ test.describe("niewysłane zmiany po wygaśnięciu sesji", () => {
     await expect(ramka).toContainText("Przepadną, gdy zaloguje się ktoś inny albo zamkniesz lub odświeżysz tę kartę.");
     await expect(ola.page.getByLabel("Nick")).toHaveValue(ola.nick);
     await expect(ola.page.getByLabel("Hasło")).toBeFocused();
+    await expect
+      .poll(() => przerwyWDolnymObrysie(ola.page, ola.page.getByLabel("Hasło")), { message: "przerwy w obrysie fokusu" })
+      .toBe(0);
 
     const proby = [
       () => ola.page.evaluate(() => location.reload()),
