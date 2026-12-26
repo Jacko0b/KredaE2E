@@ -33,7 +33,7 @@ export async function oczekujPustki(page: Page, punkty: Punkt[]) {
   }
 }
 
-export const obecnosc = (page: Page) => page.getByRole("region", { name: "Obecność" });
+export const obecnosc = (page: Page) => page.getByRole("region", { name: "Osoby" });
 export const stan = (page: Page) => obecnosc(page).getByRole("status");
 
 export async function oczekujPolaczenia(page: Page) {

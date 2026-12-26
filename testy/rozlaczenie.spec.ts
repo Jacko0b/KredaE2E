@@ -1,5 +1,5 @@
 /**
- * Stan „Rozłączono”: panel „Obecność” ostrzega przed utratą zmian i daje główny przycisk „Połącz ponownie”, a wszystko
+ * Stan „Rozłączono”: panel „Osoby” ostrzega przed utratą zmian i daje główny przycisk „Połącz ponownie”, a wszystko
  * mieści się obok otwartego panelu rysowania, paska narzędzi i przybliżania. Bez nowych data-testid.
  */
 import { expect, type Locator, test } from "@playwright/test";
@@ -52,7 +52,7 @@ for (const [width, height] of OKNA) {
       "pasek narzędzi": pasekNarzedzi(page),
       "panel przybliżania": panelPrzyblizenia(page),
     };
-    await oczekujBrakuNachodzenia(panel, inne, "„Obecność”");
+    await oczekujBrakuNachodzenia(panel, inne, "„Osoby”");
 
     await przycisk.click();
     await oczekujPolaczenia(page);

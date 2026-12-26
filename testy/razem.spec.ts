@@ -3,8 +3,8 @@
  * i po usunięciu z tablicy, a także to, że niezapisane zmiany przeżywają wygaśnięcie sesji (KRE-053) i wysyła je tylko
  * osoba, która je narysowała. Obie przeglądarki mają to samo okno i widok, więc ten sam punkt ekranu to ten sam punkt tablicy.
  *
- * Z projektu ekranu test zakłada: obszar o nazwie „Obecność” z rolą status („Połączono”, „Łączę ponownie…”) i listą
- * osób (ja pierwsza, jako „nick (Ty)”) oraz ekran „Nie masz już dostępu do tej tablicy” z przyciskiem lub linkiem
+ * Z projektu ekranu test zakłada: obszar o nazwie „Osoby” z rolą status („Połączono”, „Łączę ponownie…”) i listą
+ * osób (ja pierwsza, jako „nick (to Ty)”) oraz ekran „Nie masz już dostępu do tej tablicy” z przyciskiem lub linkiem
  * „Moje tablice”. Nowych data-testid nie trzeba.
  *
  * Po wygaśnięciu sesji (KRE-053): ramka z rolą status na ekranie logowania, a po zalogowaniu kogoś, kto nie może wysłać
@@ -29,7 +29,7 @@ import {
 } from "./dwie-osoby";
 import { Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO, HASLO, komenda, nowyNick } from "./konta";
-import { farba, policzPiksele } from "./piksele";
+import { farba, policzPiksele, przerwyWDolnymObrysie } from "./piksele";
 import { katalogTymczasowy, SERWER, sprzatajPoTestach, STRONA, uruchom, zakoncz } from "./serwer";
 import { dotyk, dwieKlatki, naKresce, narysuj, przeciagnij, wybierz, wybierzWPanelu } from "./tablica";
 
@@ -162,7 +162,8 @@ test("dwie zaproszone osoby widzą nawzajem swoje kreski, także w trakcie rysow
 
   for (const [ja, druga] of [[ola, kuba], [kuba, ola]]) {
     await oczekujPolaczenia(ja.page);
-    await expect(obecnosc(ja.page).getByRole("listitem")).toHaveText([`${ja.nick} (Ty)`, druga.nick]);
+    const usun = ja === ola ? "×" : ""; // tylko właściciel ma przycisk usuwania
+    await expect(obecnosc(ja.page).getByRole("listitem")).toHaveText([`${ja.nick} (to Ty)`, `${druga.nick}${usun}`]);
   }
 
   await wybierzWPanelu(ola.page, "Ołówek", "Czerwony");
@@ -487,6 +488,9 @@ test.describe("niewysłane zmiany po wygaśnięciu sesji", () => {
     await expect(ramka).toContainText("Przepadną, gdy zaloguje się ktoś inny albo zamkniesz lub odświeżysz tę kartę.");
     await expect(ola.page.getByLabel("Nick")).toHaveValue(ola.nick);
     await expect(ola.page.getByLabel("Hasło")).toBeFocused();
+    await expect
+      .poll(() => przerwyWDolnymObrysie(ola.page, ola.page.getByLabel("Hasło")), { message: "przerwy w obrysie fokusu" })
+      .toBe(0);
 
     const proby = [
       () => ola.page.evaluate(() => location.reload()),
