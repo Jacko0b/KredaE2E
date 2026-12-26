@@ -270,8 +270,8 @@ async function zakreslajElipse(page: Page, ms: number) {
       new PointerEvent(typ, {
         pointerId: 1, // mysz: jedyny wskaźnik, który przeglądarka zna bez prawdziwego dotknięcia
         pointerType: "mouse",
-        clientX: 960 + 250 * Math.cos((czas / 1000) * 2 * Math.PI),
-        clientY: 540 + 200 * Math.sin((czas / 1000) * 2 * Math.PI),
+        clientX: 960 + 600 * Math.cos((czas / 1000) * 2 * Math.PI),
+        clientY: 540 + 400 * Math.sin((czas / 1000) * 2 * Math.PI),
         bubbles: true,
         coalescedEvents,
       });
@@ -295,7 +295,7 @@ test("świecenie na dużym ekranie nie gubi klatek", async ({ page }) => {
   await zakreslajElipse(page, 2000); // odtąd ślad ma pełną długość
   const swiecenie = await mierzKlatki(page);
   await zakreslajElipse(page, 3000);
-  await oczekujCzegos(page, { x: 1208, y: 540 }); // rdzeń, a nie białe światło
+  await oczekujCzegos(page, { x: 1558, y: 540 }); // rdzeń, a nie białe światło
   oczekujPlynnosci(await swiecenie.zakoncz());
 });
 
