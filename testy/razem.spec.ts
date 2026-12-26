@@ -162,7 +162,10 @@ test("dwie zaproszone osoby widzą nawzajem swoje kreski, także w trakcie rysow
 
   for (const [ja, druga] of [[ola, kuba], [kuba, ola]]) {
     await oczekujPolaczenia(ja.page);
-    await expect(obecnosc(ja.page).getByRole("listitem")).toHaveText([`${ja.nick} (to Ty)`, druga.nick]);
+    const wiersze = obecnosc(ja.page).getByRole("listitem");
+    await expect(wiersze).toHaveCount(2);
+    // U właściciela wiersz drugiej osoby ma jeszcze przycisk usuwania, więc nie porównujemy całego tekstu.
+    await expect(wiersze).toContainText([`${ja.nick} (to Ty)`, druga.nick]);
   }
 
   await wybierzWPanelu(ola.page, "Ołówek", "Czerwony");
