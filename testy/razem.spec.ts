@@ -13,9 +13,7 @@
  * Zerwanie sieci udaje pośrednik WebSocketu w przeglądarce (routeWebSocket) razem z trybem offline. Testy „utrata łącza”
  * (KRE-048) sprawdzają, że tablica sama zauważa brak sieci: przy samym trybie offline i przy łączu, które tylko milczy.
  */
-import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
   CZERWONY,
@@ -32,7 +30,7 @@ import {
 import { Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO, HASLO, komenda, nowyNick } from "./konta";
 import { policzPiksele } from "./piksele";
-import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz } from "./serwer";
+import { katalogTymczasowy, SERWER, sprzatajPoTestach, STRONA, uruchom, zakoncz } from "./serwer";
 import { naKresce, narysuj, przeciagnij, wybierz, wybierzWPanelu } from "./tablica";
 
 sprzatajPoTestach();
@@ -41,8 +39,6 @@ zamykajKartyPoTestach();
 // Każde konto liczy celowo powolny skrót hasła, a w jednym teście działają nawet trzy przeglądarki.
 test.describe.configure({ timeout: 90_000 });
 test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
-
-const STRONA = join(KORZEN, "KredaE2E/.wyniki/kreda/strona");
 
 const NIEBIESKI: Kolor = [0, 0, 255];
 // Zakreślacz o kryciu 40% na białym. Kreska narysowana dwa razy byłaby wyraźnie ciemniejsza.
@@ -558,14 +554,4 @@ test("osoba usunięta z tablicy widzi komunikat i nie dostaje nowych zmian", asy
   await expect(kuba.page.getByRole("button", { name: "Moje tablice" }).or(
     kuba.page.getByRole("link", { name: "Moje tablice" }),
   )).toBeVisible();
-});
-
-test("w kliencie nie ma SignalR, a kod strony po kompresji ma najwyżej 150 KB", () => {
-  const paczki = readFileSync(join(KORZEN, "KredaClient/package-lock.json"), "utf8");
-  expect(paczki).not.toMatch(/signalr/i);
-
-  const pliki = readdirSync(STRONA, { recursive: true, encoding: "utf8" }).filter((p) => /\.(js|css|html)$/.test(p));
-  expect(pliki.some((p) => p.endsWith(".js")), "zbudowana strona").toBe(true);
-  const rozmiar = pliki.reduce((suma, plik) => suma + gzipSync(readFileSync(join(STRONA, plik))).length, 0);
-  expect(rozmiar).toBeLessThanOrEqual(150 * 1024);
 });

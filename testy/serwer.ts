@@ -13,6 +13,8 @@ import { type Browser, type BrowserContext, type BrowserContextOptions, expect, 
 
 export const KORZEN = process.env.KORZEN ?? resolve("..");
 export const REPO_SERWERA = join(KORZEN, "KredaServer");
+/** Strona zbudowana przez bramkę razem z programem. */
+export const STRONA = join(KORZEN, "KredaE2E/.wyniki/kreda/strona");
 export const SERWER = `http://localhost:${process.env.PORT_SERWERA ?? 5100}`;
 
 const procesy: ChildProcess[] = [];
