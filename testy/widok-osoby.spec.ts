@@ -264,6 +264,8 @@ test("z kilku kart osoby wybierana jest ta, w której ostatnio coś zrobiła", a
   await karta.zapisz([dodaj(pionowa(0, 0, 900))]);
   await oczekujKreskiW(page, 900);
   const druga = await otworzKarte();
+  // Otwarte gniazdo to jeszcze nie wejście na tablicę: wcześniejszy widok przyszedłby w liście osób, a nie osobno.
+  await druga.czekaj("wejście drugiej karty", () => druga.odebrane.find((w) => w.typ === "osoby"));
 
   const skoczI = (cel: number) =>
     expect(async () => {
