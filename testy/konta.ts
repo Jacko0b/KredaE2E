@@ -100,10 +100,14 @@ export async function widacTablice(page: Page, adres: string) {
   await expect(page).toHaveURL(adres);
 }
 
-// Zalogowana osoba tworzy tablicę przyciskiem na liście. Zwraca adres, pod którym przeglądarka na niej stoi.
+/**
+ * Zalogowana osoba tworzy tablicę przyciskiem na liście. Zwraca adres, pod którym przeglądarka na niej stoi.
+ * Klawiaturą, bo po kliknięciu mysz zostaje nad stroną i w teście dotykowym Chromium przenosi pod nią :hover
+ * z dotkniętego elementu, gdy zmieni się układ strony.
+ */
 export async function nowaTablica(page: Page): Promise<string> {
   await page.goto("/");
-  await page.getByRole("button", { name: "Nowa tablica" }).click();
+  await page.getByRole("button", { name: "Nowa tablica" }).press("Enter");
   await page.waitForURL(/\/tablica\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("button", { name: "Rysowanie" })).toBeVisible();
   return page.url();

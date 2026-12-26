@@ -6,9 +6,9 @@
  * „Przybliżenie”, która po powrocie przyjmuje fokus, bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
+import { drogaKreski, oczekujKreskiW, pionowa, widok } from "./cudzy-widok";
+import { dolaczGoscia, obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zaproszona, zGosciem } from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
-import { dolaczGoscia, drogaKreski, oczekujKreskiW, pionowa, widok, zGosciem } from "./goscie";
 import { farba, policzPiksele, POLE, type Wycinek } from "./piksele";
 import { przejdzTabDo } from "./przyciski";
 import { sprzatajPoTestach } from "./serwer";
@@ -184,6 +184,8 @@ test("z kilku kart osoby wybierana jest ta, w której ostatnio coś zrobiła", a
   await karta.zapisz([dodaj(pionowa(0, 0, 900))]);
   await oczekujKreskiW(page, 900);
   const druga = await otworzKarte();
+  // Otwarte gniazdo to jeszcze nie wejście na tablicę: wcześniejszy widok przyszedłby w liście osób, a nie osobno.
+  await druga.czekaj("wejście drugiej karty", () => druga.odebrane.find((w) => w.typ === "osoby"));
 
   const skoczI = (cel: number) =>
     expect(async () => {

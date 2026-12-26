@@ -5,7 +5,7 @@
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { farba, type Prostokat } from "./piksele";
-import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
+import { mierzKlatki, narysuj2000Kresek, oczekujPlynnosci } from "./plynnosc";
 import {
   dotyk,
   dwieKlatki,
@@ -73,8 +73,9 @@ async function przesunMysza(page: Page, sposob: Sposob, od: Punkt, doPunktu: Pun
   await pusc(page, sposob);
 }
 
-// Palce leżą po obu stronach środka.
-const palec = (id: number, { x, y }: Punkt) => ({ id, x: x + (id === 1 ? -40 : 40), y });
+// Palce leżą nad środkiem i pod nim. Gdy strona jest zajęta, przeglądarka dostarcza ruch każdego palca osobno, więc przez
+// chwilę jeden wyprzedza drugi o cały krok. Są tak daleko od siebie, żeby przybliżenie nie doszło wtedy do granicy zakresu.
+const palec = (id: number, { x, y }: Punkt) => ({ id, x, y: y + (id === 1 ? -80 : 80) });
 
 async function przesunPalcami(sesja: CDPSession, od: Punkt, doPunktu: Punkt) {
   await dotyk(sesja, "touchStart", palec(1, od));
@@ -351,8 +352,7 @@ test("przy 2000 kresek na ekranie przesuwanie nie gubi klatek", async ({ page })
   await page.setViewportSize({ width: 1920, height: 1080 });
   await otworzTablice(page);
   await wybierz(page, "Ołówek");
-  const poczatki = Array.from({ length: 2000 }, (_, i) => ({ x: 200 + (i % 50) * 30, y: 150 + Math.floor(i / 50) * 20 }));
-  await narysujFale(page, poczatki);
+  await narysuj2000Kresek(page);
   await wybierz(page, "Łapka");
   const przed = await page.screenshot();
 

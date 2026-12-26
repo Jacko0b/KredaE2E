@@ -9,8 +9,8 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, type Page, test } from "@playwright/test";
-import { obecnosc, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
-import { drogaKreski, oczekujKreskiW, pionowa, widok, zGosciem } from "./goscie";
+import { drogaKreski, oczekujKreskiW, pionowa, widok } from "./cudzy-widok";
+import { bezKursorow, obecnosc, oczekujPolaczenia, wlasciciel, zaproszona, zGosciem } from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
 import { HASLO, komenda, nowyNick, sesja, status, utworzTablice } from "./konta";
 import { farba, type Wycinek } from "./piksele";
@@ -129,9 +129,9 @@ test("podążanie kończy się, gdy osoba wyjdzie z tablicy, i samo nie wraca", 
 });
 
 test("dwie osoby podążające za sobą nawzajem nie wprawiają widoków w ruch", async ({ browser }) => {
-  const ola = await wlasciciel(browser);
+  const ola = await wlasciciel(browser, {}, bezKursorow);
   await oczekujPolaczenia(ola.page);
-  const kuba = await zaproszona(browser, ola);
+  const kuba = await zaproszona(browser, ola, {}, bezKursorow);
   // Różne okna: gdyby każde dopasowywało się do drugiego, oba oddalałyby się coraz bardziej.
   await kuba.page.setViewportSize({ width: 1000, height: 600 });
   await kuba.page.reload();
@@ -176,6 +176,13 @@ test("podążająca karta mówi, za kim idzie, a ruch cudzego widoku nie jest je
   const wejscie = await karta.wiadomosc("lista osób", (w) => w.typ === "osoby");
   const konto = wejscie.osoby!.find((o) => o.nick === nick)!.konto;
 
+  // Kursor dostają tylko oglądający jego kawałek. Mysz leży na tablicy, która zaraz sama się pod nią przesunie.
+  await karta.patrz([0, 1, 2].map((x) => ({ x, y: 0 })));
+  await page.mouse.move(640, 500);
+  await karta.wiadomosc("kursor po ruchu myszy", (w) => w.typ === "kursor");
+  const kursory = () => karta.odebrane.filter((w) => w.typ === "kursor").length;
+  const poRuchuMyszy = kursory();
+
   const echa: { temu: number; kiedy: number }[] = [];
   for (const x of [8000, 12_000, 16_000]) {
     karta.wyslij(widok(x, 0));
@@ -189,6 +196,7 @@ test("podążająca karta mówi, za kim idzie, a ruch cudzego widoku nie jest je
   // Czas od działania tylko rośnie, choć widok tej karty ciągle się zmienia.
   expect(echa[1].temu, JSON.stringify(echa)).toBeGreaterThan(echa[0].temu);
   expect(echa[2].temu, JSON.stringify(echa)).toBeGreaterThan(echa[1].temu);
+  expect(kursory(), "kursor idzie tylko po ruchu myszy, bo przedłuża sesję").toBe(poRuchuMyszy);
 });
 
 const DWA_TYGODNIE = 14 * 24 * 3600;

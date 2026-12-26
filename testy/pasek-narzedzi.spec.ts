@@ -24,10 +24,12 @@ async function otworzWOknie(page: Page, width: number, height: number) {
   await otworzTablice(page);
 }
 
-// Chromium ustawia :hover po dotknięciu z opóźnieniem, już po powrocie z tap(), więc najpierw na to czekamy.
+// Po powrocie z tap() Chromium jeszcze chwilę trzyma :active, a potem zostawia na elemencie samo :hover. Czekamy na ten stan.
 async function dotknij(element: Locator) {
   await element.tap();
-  await expect.poll(() => element.evaluate((e) => e.matches(":hover")), "przeglądarka oznaczyła dotknięty element").toBe(true);
+  await expect
+    .poll(() => element.evaluate((e) => e.matches(":hover:not(:active)")), "po dotknięciu zostało samo :hover")
+    .toBe(true);
 }
 
 async function oczekujZoltegoZObwodka(przycisk: Locator, obwodka: string, kiedy: string) {
@@ -115,7 +117,7 @@ test.describe("dotykiem na telefonie", () => {
     expect(await tlo(oddal)).toBe(przed);
   });
 
-  // Naciśnięcie myszą, bo ani tap(), ani dotyk przez CDP nie włączają w tym Chromium stanu :active.
+  // Naciśnięcie myszą, bo trzyma :active aż do puszczenia, a po tap() ten stan sam znika po chwili.
   test("naciśnięty przycisk ciemnieje, a po puszczeniu wraca do swojego tła", async ({ page }) => {
     await otworzTablice(page);
     const oddal = przyblizanie(page).getByRole("button", { name: "Oddal", exact: true });
