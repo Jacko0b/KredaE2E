@@ -7,6 +7,7 @@
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
+  CZERWONY,
   type Kolor,
   obecnosc,
   oczekujKoloru,
@@ -19,9 +20,10 @@ import {
 import { sprzatajPoTestach } from "./serwer";
 import {
   narysujDlugaKreske,
+  naKresce,
+  narysuj,
   otworzTablice,
   przeciagnij,
-  type Punkt,
   wybierz,
   wybierzWPanelu,
 } from "./tablica";
@@ -33,11 +35,8 @@ test.describe.configure({ timeout: 90_000 });
 test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
 
 const CZARNY: Kolor = [0, 0, 0];
-const CZERWONY: Kolor = [255, 0, 0];
 const NIEBIESKI: Kolor = [0, 0, 255];
 
-const poziomo = (y: number): Punkt[] => [300, 500, 700].map((x) => ({ x, y }));
-const narysuj = (page: Page, y: number) => przeciagnij(page, { x: 250, y }, { x: 750, y });
 const cofnij = (page: Page) => page.getByRole("button", { name: "Cofnij", exact: true });
 const ponow = (page: Page) => page.getByRole("button", { name: "Ponów", exact: true });
 
@@ -53,16 +52,16 @@ test("Ctrl+Z i Ctrl+Y cofają i ponawiają u obu osób tylko moją kreskę, tak�
   const { ola, kuba } = await dwieOsoby(browser);
   await wybierz(ola, "Ołówek");
   await narysuj(ola, 260);
-  await oczekujKoloru(kuba, CZARNY, poziomo(260));
+  await oczekujKoloru(kuba, CZARNY, naKresce(260));
   await wybierz(kuba, "Ołówek");
   await narysuj(kuba, 360); // cudza kreska jest nowsza od mojej
-  await oczekujKoloru(ola, CZARNY, poziomo(360));
+  await oczekujKoloru(ola, CZARNY, naKresce(360));
 
   const oczekujBezMojej = async (page: Page) => {
-    await oczekujPustki(page, poziomo(260));
-    await oczekujKoloru(page, CZARNY, poziomo(360));
+    await oczekujPustki(page, naKresce(260));
+    await oczekujKoloru(page, CZARNY, naKresce(360));
   };
-  const oczekujObu = (page: Page) => oczekujKoloru(page, CZARNY, [...poziomo(260), ...poziomo(360)]);
+  const oczekujObu = (page: Page) => oczekujKoloru(page, CZARNY, [...naKresce(260), ...naKresce(360)]);
 
   // Ctrl+Y i Ctrl+Shift+Z na każdym systemie, a na Macu Cmd+Z i Cmd+Shift+Z.
   for (const [cofajacy, ponawiajacy] of [
@@ -96,13 +95,13 @@ test("jedno Ctrl+Z przywraca wszystko, co usunął jeden ruch gumką, w tych sam
   // Od spodu: czarna pozioma Oli, czerwona pionowa Kuby, niebieska pozioma Oli.
   await wybierz(ola, "Ołówek");
   await narysuj(ola, 260);
-  await oczekujKoloru(kuba, CZARNY, poziomo(260));
+  await oczekujKoloru(kuba, CZARNY, naKresce(260));
   await wybierzWPanelu(kuba, "Ołówek", "Czerwony");
   await przeciagnij(kuba, { x: 600, y: 230 }, { x: 600, y: 390 });
   await oczekujKoloru(ola, CZERWONY, [{ x: 600, y: 290 }]);
   await wybierzWPanelu(ola, "Ołówek", "Niebieski");
   await narysuj(ola, 330);
-  await oczekujKoloru(kuba, NIEBIESKI, poziomo(330));
+  await oczekujKoloru(kuba, NIEBIESKI, naKresce(330));
 
   const czarne = [300, 500].map((x) => ({ x, y: 260 }));
   const czerwone = [260, 290, 380].map((y) => ({ x: 600, y })); // w y=260 czerwona leży na czarnej
@@ -157,17 +156,17 @@ test("przyciski obok nazwy cofają i ponawiają, a są nieaktywne, gdy nie ma cz
 
   await wybierz(page, "Ołówek");
   await narysuj(page, 260);
-  await oczekujKoloru(page, CZARNY, poziomo(260));
+  await oczekujKoloru(page, CZARNY, naKresce(260));
   await expect(cofnij(page)).toBeEnabled();
   await expect(ponow(page)).toBeDisabled();
 
   await cofnij(page).click();
-  await oczekujPustki(page, poziomo(260));
+  await oczekujPustki(page, naKresce(260));
   await expect(cofnij(page)).toBeDisabled();
   await expect(ponow(page)).toBeEnabled();
 
   await ponow(page).click();
-  await oczekujKoloru(page, CZARNY, poziomo(260));
+  await oczekujKoloru(page, CZARNY, naKresce(260));
   await expect(cofnij(page)).toBeEnabled();
   await expect(ponow(page)).toBeDisabled();
 });
@@ -177,7 +176,7 @@ test("po cofnięciu i narysowaniu nowej kreski nie da się ponowić starej", asy
   await wybierz(page, "Ołówek");
   await narysuj(page, 260);
   await page.keyboard.press("Control+z");
-  await oczekujPustki(page, poziomo(260));
+  await oczekujPustki(page, naKresce(260));
   await expect(ponow(page)).toBeEnabled();
 
   await narysuj(page, 360);
@@ -186,7 +185,7 @@ test("po cofnięciu i narysowaniu nowej kreski nie da się ponowić starej", asy
   // Gdyby Ctrl+Y przywrócił starą kreskę, to Ctrl+Z cofnąłby ją, a nową zostawił.
   await page.keyboard.press("Control+y");
   await page.keyboard.press("Control+z");
-  await oczekujPustki(page, [...poziomo(360), ...poziomo(260)]);
+  await oczekujPustki(page, [...naKresce(360), ...naKresce(260)]);
   await expect(cofnij(page)).toBeDisabled();
 });
 
@@ -204,16 +203,16 @@ test("cofnięcie dodania kreski, którą ktoś już usunął, nie daje błędu, 
   await wybierz(ola, "Ołówek");
   await narysuj(ola, 260);
   await narysuj(ola, 360);
-  await oczekujKoloru(kuba, CZARNY, [...poziomo(260), ...poziomo(360)]);
+  await oczekujKoloru(kuba, CZARNY, [...naKresce(260), ...naKresce(360)]);
 
   await wybierz(kuba, "Gumka");
   await przeciagnij(kuba, { x: 400, y: 335 }, { x: 400, y: 385 });
-  await oczekujPustki(ola, poziomo(360));
+  await oczekujPustki(ola, naKresce(360));
 
   await ola.keyboard.press("Control+z"); // dodanie usuniętej już kreski
   await ola.keyboard.press("Control+z"); // od razu następne, bez czekania na serwer
   // Serwer przyjmuje listy po kolei, więc gdy Kuba widzi drugą, pierwsza jest już rozpatrzona.
-  for (const page of [ola, kuba]) await oczekujPustki(page, [...poziomo(260), ...poziomo(360)]);
+  for (const page of [ola, kuba]) await oczekujPustki(page, [...naKresce(260), ...naKresce(360)]);
   await expect(cofnij(ola)).toBeDisabled();
   await expect(obecnosc(ola).getByRole("alert")).toHaveCount(0);
   expect(bledy).toEqual([]);
@@ -270,7 +269,7 @@ const komunikat = (page: Page) => obecnosc(page).getByRole("alert");
 
 async function narysujZapisana(page: Page, serwer: Awaited<ReturnType<typeof posrednik>>, y: number) {
   await narysuj(page, y);
-  await oczekujKoloru(page, CZARNY, poziomo(y));
+  await oczekujKoloru(page, CZARNY, naKresce(y));
   await serwer.oczekujZapisu();
 }
 
@@ -280,11 +279,11 @@ test("po odrzuconej drugiej kresce jedno „Cofnij” usuwa pierwszą", async ({
   serwer.odrzuc(true);
   await narysuj(page, 360);
   await expect(komunikat(page)).toBeVisible();
-  await oczekujPustki(page, poziomo(360));
+  await oczekujPustki(page, naKresce(360));
 
   await cofnij(page).click();
 
-  await oczekujPustki(page, [...poziomo(260), ...poziomo(360)]);
+  await oczekujPustki(page, [...naKresce(260), ...naKresce(360)]);
   await expect(cofnij(page)).toBeDisabled();
   await expect(ponow(page)).toBeEnabled();
 });
@@ -294,7 +293,7 @@ test("po odrzuceniu jedynej zmiany „Cofnij” i „Ponów” są nieaktywne", 
   serwer.odrzuc(true);
   await narysuj(page, 260);
   await expect(komunikat(page)).toBeVisible();
-  await oczekujPustki(page, poziomo(260));
+  await oczekujPustki(page, naKresce(260));
 
   await expect(cofnij(page)).toBeDisabled();
   await expect(ponow(page)).toBeDisabled();
@@ -307,34 +306,34 @@ test("odrzucone cofnięcie zostawia kreskę i można je powtórzyć", async ({ p
   serwer.odrzuc(true);
   await cofnij(page).click();
   await expect(komunikat(page)).toBeVisible();
-  await oczekujKoloru(page, CZARNY, poziomo(260));
+  await oczekujKoloru(page, CZARNY, naKresce(260));
   await expect(cofnij(page)).toBeEnabled();
   await expect(ponow(page)).toBeDisabled();
 
   await cofnij(page).click();
-  await oczekujPustki(page, poziomo(260));
+  await oczekujPustki(page, naKresce(260));
   await serwer.oczekujZapisu();
   await page.reload();
   await oczekujPolaczenia(page);
-  await oczekujPustki(page, poziomo(260));
+  await oczekujPustki(page, naKresce(260));
 });
 
 test("odrzucone ponowienie nie przywraca kreski i można je powtórzyć", async ({ page }) => {
   const serwer = await tablicaZPosrednikiem(page);
   await narysujZapisana(page, serwer, 260);
   await cofnij(page).click();
-  await oczekujPustki(page, poziomo(260));
+  await oczekujPustki(page, naKresce(260));
   await serwer.oczekujZapisu();
 
   serwer.odrzuc(true);
   await ponow(page).click();
   await expect(komunikat(page)).toBeVisible();
-  await oczekujPustki(page, poziomo(260));
+  await oczekujPustki(page, naKresce(260));
   await expect(ponow(page)).toBeEnabled();
   await expect(cofnij(page)).toBeDisabled();
 
   await ponow(page).click();
-  await oczekujKoloru(page, CZARNY, poziomo(260));
+  await oczekujKoloru(page, CZARNY, naKresce(260));
   await expect(cofnij(page)).toBeEnabled();
   await expect(ponow(page)).toBeDisabled();
 });
@@ -367,17 +366,17 @@ test("kreski narysowane bez sieci cofają się jak zwykle, przed powrotem połą
   await narysuj(page, 260);
   await narysuj(page, 360);
   await cofnij(page).click();
-  await oczekujPustki(page, poziomo(360));
-  await oczekujKoloru(page, CZARNY, poziomo(260));
+  await oczekujPustki(page, naKresce(360));
+  await oczekujKoloru(page, CZARNY, naKresce(260));
 
   serwer.przywroc();
   await oczekujPolaczenia(page);
   await serwer.oczekujZapisu();
   await cofnij(page).click();
-  await oczekujPustki(page, [...poziomo(260), ...poziomo(360)]);
+  await oczekujPustki(page, [...naKresce(260), ...naKresce(360)]);
   await expect(cofnij(page)).toBeDisabled();
   await serwer.oczekujZapisu();
   await page.reload();
   await oczekujPolaczenia(page);
-  await oczekujPustki(page, [...poziomo(260), ...poziomo(360)]);
+  await oczekujPustki(page, [...naKresce(260), ...naKresce(360)]);
 });

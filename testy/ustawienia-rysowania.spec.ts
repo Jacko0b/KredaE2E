@@ -7,7 +7,15 @@
  * Ustawienia leżą w localStorage pod kluczem „kreda.rysowanie”. Nowych data-testid nie trzeba.
  */
 import { expect, type Page, test } from "@playwright/test";
-import { type Kolor, oczekujKoloru, oczekujPolaczenia, oczekujPustki, wlasciciel, zaproszona } from "./dwie-osoby";
+import {
+  CZERWONY,
+  type Kolor,
+  oczekujKoloru,
+  oczekujPolaczenia,
+  oczekujPustki,
+  wlasciciel,
+  zaproszona,
+} from "./dwie-osoby";
 import { sprzatajPoTestach } from "./serwer";
 import {
   dwieKlatki,
@@ -29,7 +37,6 @@ test.describe.configure({ timeout: 90_000 });
 test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
 
 const CZARNY: Kolor = [0, 0, 0];
-const CZERWONY: Kolor = [255, 0, 0];
 const FIOLET: Kolor = [122, 60, 255]; // #7a3cff, spoza palety ołówka
 // Zakreślacz ma krycie 40% na białym.
 const ZOLTY: Kolor = [255, 238, 153];
@@ -37,7 +44,7 @@ const ROZOWY: Kolor = [255, 179, 205];
 const MORSKI: Kolor = [153, 204, 204]; // #008080, spoza palety zakreślacza
 
 /** Rysuje poziomą kreskę na wysokości `y`. Mierzone punkty (x = 500) nie leżą na kropkach tła. */
-async function narysuj(page: Page, y: number) {
+async function narysujOdcinek(page: Page, y: number) {
   const [poczatek, ...reszta] = poziomo(y, 300, 700, 400);
   await przeciagnij(page, poczatek, ...reszta);
   await dwieKlatki(page);
@@ -74,27 +81,27 @@ async function oczekujWPanelu(page: Page, narzedzie: "ołówka" | "zakreślacza"
 
 test("kolor z palety i własny dotyczy następnych kresek, a wcześniejsze zostają", async ({ page }) => {
   await otworzTablice(page);
-  await narysuj(page, 200);
+  await narysujOdcinek(page, 200);
 
   await otworzPanel(page);
   await wPanelu(page, "Czerwony").click();
   await expect(wPanelu(page, "Czerwony")).toHaveAttribute("aria-pressed", "true");
   await zamknijPanel(page);
-  await narysuj(page, 290);
+  await narysujOdcinek(page, 290);
 
   await otworzPanel(page);
   await wlasnyKolor(page).fill("#7a3cff");
   await expect(panelRysowania(page), "panel zostaje po wyborze własnego koloru").toBeVisible();
   await oczekujWlasnego(page, "#7a3cff", FIOLET);
   await zamknijPanel(page);
-  await narysuj(page, 380);
+  await narysujOdcinek(page, 380);
 
   await otworzPanel(page);
   await wPanelu(page, "Zakreślacz").click();
   await wlasnyKolor(page).fill("#008080");
   await oczekujWlasnego(page, "#008080", MORSKI);
   await zamknijPanel(page);
-  await narysuj(page, 470);
+  await narysujOdcinek(page, 470);
 
   const oczekujWszystkich = async () => {
     await oczekujKoloru(page, CZARNY, [{ x: 500, y: 200 }]);
@@ -120,21 +127,21 @@ test("ołówek i zakreślacz pamiętają przy przełączaniu własny kolor i gru
   await wPanelu(page, "Ołówek").click();
   await oczekujWPanelu(page, "ołówka", "Czerwony", 8);
   await zamknijPanel(page);
-  await narysuj(page, 200);
+  await narysujOdcinek(page, 200);
   await oczekujKreski(page, 200, CZERWONY, 8);
 
   await otworzPanel(page);
   await wPanelu(page, "Zakreślacz").click();
   await oczekujWPanelu(page, "zakreślacza", "Żółty", 32);
   await zamknijPanel(page);
-  await narysuj(page, 310);
+  await narysujOdcinek(page, 310);
   await oczekujKreski(page, 310, ZOLTY, 32);
 
   await otworzPanel(page);
   await wPanelu(page, "Ołówek").click();
   await oczekujWPanelu(page, "ołówka", "Czerwony", 8);
   await zamknijPanel(page);
-  await narysuj(page, 420);
+  await narysujOdcinek(page, 420);
   await oczekujKreski(page, 420, CZERWONY, 8);
 });
 
@@ -154,14 +161,14 @@ test("po odświeżeniu oba narzędzia mają te same ustawienia, a uszkodzone daj
   await expect(suwakGrubosci(page, "ołówka")).toHaveValue("8");
   await oczekujWlasnego(page, "#7a3cff", FIOLET);
   await zamknijPanel(page);
-  await narysuj(page, 200);
+  await narysujOdcinek(page, 200);
   await oczekujKreski(page, 200, FIOLET, 8);
 
   await otworzPanel(page);
   await wPanelu(page, "Zakreślacz").click();
   await oczekujWPanelu(page, "zakreślacza", "Różowy", 32);
   await zamknijPanel(page);
-  await narysuj(page, 310);
+  await narysujOdcinek(page, 310);
   await oczekujKreski(page, 310, ROZOWY, 32);
 
   await page.evaluate(() => localStorage.setItem("kreda.rysowanie", "{to nie jest JSON"));
@@ -198,7 +205,7 @@ test("kolor i grubość wybiera się samą klawiaturą, a kontrolki mają polski
 
   await page.keyboard.press("Escape");
   await expect(panelRysowania(page)).toBeHidden();
-  await narysuj(page, 310);
+  await narysujOdcinek(page, 310);
   await oczekujKreski(page, 310, CZERWONY, 5);
 
   // Ctrl+Z z fokusem na suwaku cofa kreskę, a nie jest zostawiany polu.
@@ -232,7 +239,7 @@ test("druga osoba widzi kreskę w wybranym własnym kolorze", async ({ browser }
   await wlasnyKolor(ola.page).fill("#7a3cff");
   await suwakGrubosci(ola.page, "ołówka").fill("8");
   await zamknijPanel(ola.page);
-  await narysuj(ola.page, 310);
+  await narysujOdcinek(ola.page, 310);
 
   for (const { page } of [ola, kuba]) await oczekujKreski(page, 310, FIOLET, 8);
   await kuba.page.reload();

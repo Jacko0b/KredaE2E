@@ -12,8 +12,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Browser, expect, type Page, type Request, test } from "@playwright/test";
-import { HASLO, komenda, nowaTablica, nowyNick, widacTablice, zalogujPrzegladarke } from "./konta";
+import { expect, type Page, type Request, test } from "@playwright/test";
+import { osobaWPrzegladarce } from "./dwie-osoby";
+import { HASLO, komenda, nowaTablica, nowyNick, widacTablice, zalogujPrzegladarke, zapytajZeStrony } from "./konta";
 import { bajtyBazy, nowaPrzegladarka, SERWER, sprzatajPoTestach } from "./serwer";
 
 sprzatajPoTestach();
@@ -42,12 +43,6 @@ const skrot = (klucz: string) => createHash("sha256").update(klucz).digest();
 
 const idKonta = (nick: string) =>
   wBazie((baza) => baza.prepare("SELECT id FROM konta WHERE nick = ?").get(nick)?.id as number | undefined);
-
-async function nowaOsobaWPrzegladarce(browser: Browser) {
-  const page = await nowaPrzegladarka(browser);
-  const nick = await zalogujPrzegladarke(page);
-  return { page, nick };
-}
 
 // Loguje właściciela na tej stronie i otwiera jego nową tablicę.
 async function wlascicielNaTablicy(page: Page) {
@@ -94,18 +89,6 @@ async function zalozKonto(dane: { nick: string; haslo: string; klucz?: string })
     body: JSON.stringify(dane),
   });
   return { ok: odp.ok, status: odp.status, tresc: await odp.text() };
-}
-
-// Żądanie z przeglądarki tej osoby, z jej ciasteczkiem i nagłówkiem Origin.
-function zapytajJako(page: Page, metoda: string, adres: string, tresc: string | null = null) {
-  return page.evaluate(
-    async ({ metoda, adres, tresc }) => {
-      const naglowki: Record<string, string> = tresc === null ? {} : { "Content-Type": "application/json" };
-      const odp = await fetch(adres, { method: metoda, body: tresc, headers: naglowki });
-      return { status: odp.status, tresc: await odp.text() };
-    },
-    { metoda, adres, tresc },
-  );
 }
 
 test("osoba z zaproszeniem zakłada konto i trafia na tablicę, a bez zaproszenia konta założyć się nie da", async ({
@@ -170,7 +153,7 @@ test("zużyte, wygasłe, cofnięte i zmyślone zaproszenie dają ten sam komunik
   const zmyslone = { klucz: nowyKlucz(), link: "" };
   zmyslone.link = `${SERWER}/zaproszenie#${zmyslone.klucz}`;
 
-  const zalogowany = await nowaOsobaWPrzegladarce(browser);
+  const zalogowany = await osobaWPrzegladarce(browser);
   const ekrany: string[] = [];
   const odpowiedzi: string[] = [];
   const widacOdmowe = async (strona: Page) => {
@@ -225,7 +208,7 @@ test("zwykły członek nie może zapraszać, cofać zaproszeń ani usuwać osób
   });
 
   const { link } = await utworzLink(page, 3);
-  const czlonek = await nowaOsobaWPrzegladarce(browser);
+  const czlonek = await osobaWPrzegladarce(browser);
   await dolacz(czlonek.page, link);
   await widacTablice(czlonek.page, adres);
   await expect(czlonek.page.getByRole("button", { name: "Zaproś", exact: true })).toBeHidden();
@@ -248,7 +231,7 @@ test("zwykły członek nie może zapraszać, cofać zaproszeń ani usuwać osób
     expect.arrayContaining(["GET zaproszenia", "GET czlonkowie", "POST zaproszenia", "DELETE zaproszenia", "DELETE czlonkowie"]),
   );
   for (const zadanie of zadania) {
-    const odp = await zapytajJako(czlonek.page, zadanie.method(), zadanie.url(), zadanie.postData());
+    const odp = await zapytajZeStrony(czlonek.page, zadanie.method(), zadanie.url(), zadanie.postData());
     expect([403, 404], `${zadanie.method()} ${zadanie.url()} jako członek: ${odp.status}`).toContain(odp.status);
   }
 
@@ -257,7 +240,7 @@ test("zwykły członek nie może zapraszać, cofać zaproszeń ani usuwać osób
   for (const liczba of [11, 0]) {
     const tresc = JSON.stringify(JSON.parse(nowe.postData()!, (_, w) => (w === 3 ? liczba : w)));
     expect(tresc, "liczba osób w treści żądania").not.toBe(nowe.postData());
-    expect((await zapytajJako(page, "POST", nowe.url(), tresc)).status, `na ${liczba} osób`).toBe(400);
+    expect((await zapytajZeStrony(page, "POST", nowe.url(), tresc)).status, `na ${liczba} osób`).toBe(400);
   }
 
   await page.reload();
@@ -271,7 +254,7 @@ test("usunięta osoba od razu nie widzi tablicy, a właściciela nie da się usu
   const wlasciciel = await wlascicielNaTablicy(page);
   const { adres, id } = wlasciciel;
   const { link } = await utworzLink(page);
-  const czlonek = await nowaOsobaWPrzegladarce(browser);
+  const czlonek = await osobaWPrzegladarce(browser);
   await dolacz(czlonek.page, link);
   await widacTablice(czlonek.page, adres);
 
@@ -288,16 +271,16 @@ test("usunięta osoba od razu nie widzi tablicy, a właściciela nie da się usu
   expect(adresUsuniecia).toBe(`/api/tablice/${id}/czlonkowie/${idKonta(czlonek.nick)}`);
   await expect(okno.getByRole("heading", { name: "Osoby na tablicy (1)" })).toBeVisible();
 
-  const usunieta = await zapytajJako(czlonek.page, "GET", `/api/tablice/${id}`);
+  const usunieta = await zapytajZeStrony(czlonek.page, "GET", `/api/tablice/${id}`);
   expect(usunieta.status).toBe(404);
-  expect(usunieta).toEqual(await zapytajJako(czlonek.page, "GET", `/api/tablice/${randomUUID()}`));
-  expect((await zapytajJako(czlonek.page, "GET", "/api/tablice")).tresc).not.toContain(id);
+  expect(usunieta).toEqual(await zapytajZeStrony(czlonek.page, "GET", `/api/tablice/${randomUUID()}`));
+  expect((await zapytajZeStrony(czlonek.page, "GET", "/api/tablice")).tresc).not.toContain(id);
   await czlonek.page.reload();
   await expect(czlonek.page.getByRole("heading", { name: "Nie ma takiej tablicy" })).toBeVisible();
 
-  const siebie = await zapytajJako(page, "DELETE", `/api/tablice/${id}/czlonkowie/${idKonta(wlasciciel.nick)}`);
+  const siebie = await zapytajZeStrony(page, "DELETE", `/api/tablice/${id}/czlonkowie/${idKonta(wlasciciel.nick)}`);
   expect([400, 403, 404, 409], `usunięcie właściciela: ${siebie.status}`).toContain(siebie.status);
-  expect((await zapytajJako(page, "GET", `/api/tablice/${id}`)).status, "właściciel nadal ma tablicę").toBe(200);
+  expect((await zapytajZeStrony(page, "GET", `/api/tablice/${id}`)).status, "właściciel nadal ma tablicę").toBe(200);
 });
 
 test("„Nie mam konta” na logowaniu z zaproszenia wraca do zakładania konta", async ({ page, browser }) => {

@@ -98,10 +98,15 @@ export async function przekroj(page: Page, { x, y }: Punkt, polowa = 15): Promis
   return { grubosc: farba / width / skala, srodek: farba ? y - polowa + (moment / farba + 0.5) / skala : NaN };
 }
 
-export async function przeciagnij(page: Page, od: Punkt, ...przez: Punkt[]) {
+/** Naciska w pierwszym punkcie i prowadzi przez następne. Przycisk zostaje wciśnięty. */
+export async function przytrzymaj(page: Page, od: Punkt, ...przez: Punkt[]) {
   await page.mouse.move(od.x, od.y);
   await page.mouse.down();
   for (const punkt of przez) await page.mouse.move(punkt.x, punkt.y, { steps: 20 });
+}
+
+export async function przeciagnij(page: Page, od: Punkt, ...przez: Punkt[]) {
+  await przytrzymaj(page, od, ...przez);
   await page.mouse.up();
 }
 
@@ -109,6 +114,11 @@ export async function przeciagnij(page: Page, od: Punkt, ...przez: Punkt[]) {
 export function poziomo(y: number, od = 300, doX = 900, krok = 10): Punkt[] {
   return Array.from({ length: (doX - od) / krok + 1 }, (_, i) => ({ x: od + i * krok, y }));
 }
+
+/** Pozioma kreska przez środek ekranu na wysokości `y`. */
+export const narysuj = (page: Page, y: number) => przeciagnij(page, { x: 250, y }, { x: 750, y });
+/** Trzy punkty, w których widać kreskę z `narysuj`. */
+export const naKresce = (y: number) => poziomo(y, 300, 700, 200);
 
 /**
  * Prowadzi pen przez podane punkty i zostawia go przyciśniętego. Zwraca podniesienie pena. Nacisk (0–1) zależy od przebytej
