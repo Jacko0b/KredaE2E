@@ -1,7 +1,8 @@
 /**
  * KRE-008 i KRE-009: porządek w plikach czterech repo. Po osobnym serwerze bazy i osobnym serwerze strony
  * nie zostaje ślad, a docker compose uruchamia jeden kontener i otwiera port tylko dla tego komputera.
- * Tu są też inne sprawdzenia bez przeglądarki: klient bez SignalR, rozmiar zbudowanej strony i opis w przegladarka.md.
+ * Tu są też inne sprawdzenia bez przeglądarki: klient bez SignalR, rozmiar zbudowanej strony, jedno miejsce
+ * stylów najechania i opis w przegladarka.md.
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -92,6 +93,12 @@ test("docker compose uruchamia jeden kontener z danymi w woluminie pod portem 80
 test("w kliencie nie ma SignalR", () => {
   const paczki = readFileSync(join(KORZEN, "KredaClient/package-lock.json"), "utf8");
   expect(paczki).not.toMatch(/signalr/i);
+});
+
+// Jedyny taki wiersz to wspólny mixin, z którego korzystają wszystkie reguły najechania.
+test("w arkuszach klienta „:hover” stoi w jednym miejscu", () => {
+  const arkusz = (plik: string) => plik.startsWith("KredaClient/src/") && plik.endsWith(".scss");
+  expect(wystapienia(/^(?!\s*\/\/).*:hover/, arkusz)).toHaveLength(1);
 });
 
 test("kod strony po kompresji ma najwyżej 150 KB", () => {

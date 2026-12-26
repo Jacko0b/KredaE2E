@@ -1,8 +1,9 @@
 /**
- * Pasek narzędzi: położenie zależne od rozmiaru okna, duże przyciski, żółte aktywne narzędzie i obsługa klawiaturą.
+ * Pasek narzędzi: położenie zależne od rozmiaru okna, duże przyciski, żółte aktywne narzędzie, obsługa klawiaturą
+ * oraz tło przycisków pod myszą i palcem.
  * Potrzebuje grup (role="group") o nazwach „Narzędzia” i „Przybliżenie”, bez nowych data-testid.
  */
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { otworzTablice, panelPrzyblizenia as przyblizanie, pasekNarzedzi as pasek } from "./tablica";
 import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
@@ -10,6 +11,9 @@ const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Obraz", "Teks
 const DZIALAJACE = ["Łapka", "Rysowanie", "Gumka"];
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
 const ZOLTY = "rgb(255, 204, 0)";
+const SZARY = "rgb(242, 242, 242)";
+const POMARANCZOWY = "rgb(247, 108, 0)";
+const CIEMNY_POMARANCZOWY = "rgb(222, 97, 0)";
 const TELEFONY_W_PIONIE = [[360, 740], [412, 839]];
 
 const narzedzie = (page: Page, nazwa: string) => pasek(page).getByRole("button", { name: nazwa, exact: true });
@@ -17,6 +21,31 @@ const narzedzie = (page: Page, nazwa: string) => pasek(page).getByRole("button",
 async function otworzWOknie(page: Page, width: number, height: number) {
   await page.setViewportSize({ width, height });
   await otworzTablice(page);
+}
+
+// Czeka na koniec przejścia koloru: odczyt przed nim dałby jeszcze stare tło. getAnimations() najpierw przelicza
+// style, więc widzi też przejście, które dopiero ma ruszyć.
+async function tlo(element: Locator) {
+  return element.evaluate(async (e) => {
+    await Promise.allSettled(e.getAnimations().map((animacja) => animacja.finished));
+    return getComputedStyle(e).backgroundColor;
+  });
+}
+
+// Chromium ustawia :hover po dotknięciu z opóźnieniem, już po powrocie z tap(), więc najpierw na to czekamy.
+async function dotknij(element: Locator) {
+  await element.tap();
+  await expect.poll(() => element.evaluate((e) => e.matches(":hover")), "przeglądarka oznaczyła dotknięty element").toBe(true);
+}
+
+async function najedz(page: Page, element: Locator) {
+  const { x, y, width, height } = await ramka(element);
+  await page.mouse.move(x + width / 2, y + height / 2);
+}
+
+async function oczekujZoltegoZObwodka(przycisk: Locator, obwodka: string, kiedy: string) {
+  expect(await tlo(przycisk), `tło ${kiedy}`).toBe(ZOLTY);
+  await expect(przycisk, `obwódka ${kiedy}`).toHaveCSS("box-shadow", obwodka);
 }
 
 async function oczekujWolnegoPaska(page: Page) {
@@ -88,6 +117,45 @@ test("przyciski narzędzi i przybliżania mają polskie nazwy i co najmniej 44×
 test.describe("dotykiem na telefonie", () => {
   test.use({ hasTouch: true, isMobile: true });
 
+  test("po dotknięciu „Oddal” wraca do tła sprzed dotknięcia", async ({ page }) => {
+    await otworzTablice(page);
+    expect(await page.evaluate(() => matchMedia("(hover: hover)").matches), "ekran bez najeżdżania").toBe(false);
+    const oddal = przyblizanie(page).getByRole("button", { name: "Oddal", exact: true });
+    const przed = await tlo(oddal);
+
+    await dotknij(oddal);
+    await expect(przyblizanie(page), "dotknięcie zadziałało").toContainText("75%");
+    expect(await tlo(oddal)).toBe(przed);
+  });
+
+  // Naciśnięcie myszą, bo ani tap(), ani dotyk przez CDP nie włączają w tym Chromium stanu :active.
+  test("naciśnięty przycisk ciemnieje, a po puszczeniu wraca do swojego tła", async ({ page }) => {
+    await otworzTablice(page);
+    const oddal = przyblizanie(page).getByRole("button", { name: "Oddal", exact: true });
+    const zapros = page.getByRole("button", { name: "Zaproś" });
+
+    for (const [nazwa, przycisk, nacisniety] of [["Oddal", oddal, SZARY], ["Zaproś", zapros, CIEMNY_POMARANCZOWY]] as const) {
+      const przed = await tlo(przycisk);
+      await najedz(page, przycisk);
+      await page.mouse.down();
+      expect(await tlo(przycisk), `${nazwa} naciśnięty`).toBe(nacisniety);
+      await page.mouse.up();
+      expect(await tlo(przycisk), `${nazwa} puszczony`).toBe(przed);
+    }
+    await expect(page.getByRole("dialog"), "okno zaproszeń po naciśnięciu „Zaproś”").toBeVisible();
+  });
+
+  test("aktywne narzędzie po dotknięciu zostaje żółte z obwódką", async ({ page }) => {
+    await otworzTablice(page);
+    const przycisk = narzedzie(page, "Rysowanie");
+    const obwodka = await przycisk.evaluate((e) => getComputedStyle(e).boxShadow);
+    expect(obwodka, "obwódka aktywnego narzędzia").not.toBe("none");
+
+    await dotknij(przycisk);
+    await expect(page.getByRole("group", { name: "Narzędzia rysowania" }), "dotknięcie zadziałało").toBeVisible();
+    await oczekujZoltegoZObwodka(przycisk, obwodka, "po dotknięciu");
+  });
+
   for (const [width, height] of TELEFONY_W_PIONIE) {
     // Bez `force`: tap() czeka, aż przycisku nic nie zasłania.
     test(`w oknie ${width}×${height} palec trafia w przyciski przybliżania i narzędzi`, async ({ page }) => {
@@ -123,6 +191,36 @@ test("tylko aktywne narzędzie ma żółte tło i aria-pressed", async ({ page }
     await page.mouse.move(600, 400);
     await oczekujAktywnego(nazwa);
   }
+});
+
+test("mysz nad przyciskiem przyciemnia jego tło, a po zjechaniu tło wraca", async ({ page }) => {
+  await otworzTablice(page);
+  const oddal = przyblizanie(page).getByRole("button", { name: "Oddal", exact: true });
+  const zapros = page.getByRole("button", { name: "Zaproś" });
+
+  for (const [nazwa, przycisk, zwykle, podMysza] of [
+    ["Oddal", oddal, "rgba(0, 0, 0, 0)", SZARY],
+    ["Zaproś", zapros, POMARANCZOWY, CIEMNY_POMARANCZOWY],
+  ] as const) {
+    await najedz(page, przycisk);
+    expect(await tlo(przycisk), `${nazwa} pod myszą`).toBe(podMysza);
+    await page.mouse.move(600, 400);
+    expect(await tlo(przycisk), `${nazwa} po zjechaniu`).toBe(zwykle);
+  }
+});
+
+test("aktywne narzędzie zostaje żółte z obwódką pod myszą i w czasie naciskania", async ({ page }) => {
+  await otworzTablice(page);
+  const przycisk = narzedzie(page, "Rysowanie");
+  const obwodka = await przycisk.evaluate((e) => getComputedStyle(e).boxShadow);
+  expect(obwodka, "obwódka aktywnego narzędzia").not.toBe("none");
+
+  await najedz(page, przycisk);
+  await oczekujZoltegoZObwodka(przycisk, obwodka, "pod myszą");
+  await page.mouse.down();
+  await oczekujZoltegoZObwodka(przycisk, obwodka, "w czasie naciskania");
+  await page.mouse.up();
+  await oczekujZoltegoZObwodka(przycisk, obwodka, "po puszczeniu");
 });
 
 test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest widoczny", async ({ page }) => {
