@@ -71,31 +71,37 @@ test("w oknie 844×390 po za krótkim haśle pole i powód są w całości w okn
   }
 });
 
-test("powód stoi przy swoim polu, tylko raz, i znika przy następnym wysłaniu", async ({ page }) => {
-  await otworzZaproszenie(page);
-  await expect(nick(page)).toHaveAccessibleDescription(PODPOWIEDZ_NICKU);
-  await expect(haslo(page)).toHaveAccessibleDescription(PODPOWIEDZ_HASLA);
+for (const okno of [NISKIE_OKNO, { width: 390, height: 460 }]) {
+  test(`w oknie ${okno.width}×${okno.height} powód stoi przy swoim polu, tylko raz, i znika przy następnym wysłaniu`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(okno);
+    await otworzZaproszenie(page);
+    await expect(nick(page)).toHaveAccessibleDescription(PODPOWIEDZ_NICKU);
+    await expect(haslo(page)).toHaveAccessibleDescription(PODPOWIEDZ_HASLA);
 
-  await wyslij(page, { nick: ZLY_NICK, haslo: HASLO });
-  await expect(nick(page)).toBeFocused();
-  await expect(nick(page)).toHaveAttribute("aria-invalid", "true");
-  await expect(nick(page)).toHaveAccessibleDescription(POWOD_NICKU);
-  await expect(haslo(page)).not.toHaveAttribute("aria-invalid", "true");
-  await expect(haslo(page)).toHaveAccessibleDescription(PODPOWIEDZ_HASLA);
-  await expect(page.getByText(POWOD_NICKU)).toHaveCount(1);
-  await expect(page.getByText(PODPOWIEDZ_NICKU, { exact: true })).toBeHidden();
-  await oczekujWOknie(page, "Nick", POWOD_NICKU);
+    await wyslij(page, { nick: ZLY_NICK, haslo: HASLO });
+    await expect(nick(page)).toBeFocused();
+    await expect(nick(page)).toHaveAttribute("aria-invalid", "true");
+    await expect(nick(page)).toHaveAccessibleDescription(POWOD_NICKU);
+    await expect(haslo(page)).not.toHaveAttribute("aria-invalid", "true");
+    await expect(haslo(page)).toHaveAccessibleDescription(PODPOWIEDZ_HASLA);
+    await expect(page.getByText(POWOD_NICKU)).toHaveCount(1);
+    await expect(page.getByText(PODPOWIEDZ_NICKU, { exact: true })).toBeHidden();
+    await oczekujWOknie(page, "Nick", POWOD_NICKU);
 
-  await wyslij(page, { nick: nowyNick(), haslo: "krotkie" });
-  await expect(haslo(page)).toBeFocused();
-  await expect(haslo(page)).toHaveAttribute("aria-invalid", "true");
-  await expect(haslo(page)).toHaveAccessibleDescription(POWOD_HASLA);
-  await expect(nick(page)).not.toHaveAttribute("aria-invalid", "true");
-  await expect(nick(page)).toHaveAccessibleDescription(PODPOWIEDZ_NICKU);
-  await expect(page.getByText(POWOD_HASLA, { exact: true })).toHaveCount(1);
-  await expect(page.getByText(POWOD_NICKU)).toHaveCount(0);
-  await expect(page.getByText(PODPOWIEDZ_HASLA, { exact: true })).toBeHidden();
-});
+    await wyslij(page, { nick: nowyNick(), haslo: "krotkie" });
+    await expect(haslo(page)).toBeFocused();
+    await expect(haslo(page)).toHaveAttribute("aria-invalid", "true");
+    await expect(haslo(page)).toHaveAccessibleDescription(POWOD_HASLA);
+    await expect(nick(page)).not.toHaveAttribute("aria-invalid", "true");
+    await expect(nick(page)).toHaveAccessibleDescription(PODPOWIEDZ_NICKU);
+    await expect(page.getByText(POWOD_HASLA, { exact: true })).toHaveCount(1);
+    await expect(page.getByText(POWOD_NICKU)).toHaveCount(0);
+    await expect(page.getByText(PODPOWIEDZ_HASLA, { exact: true })).toBeHidden();
+    await oczekujWOknie(page, "Hasło", POWOD_HASLA);
+  });
+}
 
 for (const okno of [{ width: 390, height: 844 }, NISKIE_OKNO, { width: 1440, height: 900 }]) {
   test(`w oknie ${okno.width}×${okno.height} błąd ma znak ostrzeżenia i nie dotyka pola ani „Pokaż hasło”`, async ({
