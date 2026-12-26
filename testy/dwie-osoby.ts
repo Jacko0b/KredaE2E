@@ -3,10 +3,11 @@
  * serwer i kolor w punkcie ekranu.
  */
 import { type Browser, expect, type Page } from "@playwright/test";
-import { nowaTablica, zalogujPrzegladarke, zapytajZeStrony } from "./konta";
+import { Karta } from "./karta";
+import { nowaOsoba, nowaTablica, zalogujPrzegladarke, zapytajZeStrony } from "./konta";
 import { policzPiksele } from "./piksele";
 import { nowaPrzegladarka, SERWER } from "./serwer";
-import type { Punkt } from "./tablica";
+import { otworzTablice, type Punkt } from "./tablica";
 
 export type Kolor = [number, number, number];
 export const CZERWONY: Kolor = [255, 0, 0];
@@ -97,4 +98,21 @@ export async function zaproszona(
   await zapytaj(osoba.page, "POST", "/api/dolaczenie", { klucz });
   await osoba.page.goto(`/tablica/${id}`);
   return osoba;
+}
+
+/** Otwiera nową tablicę i dołącza do niej drugą osobę, która nie jest przeglądarką i sama nie wysyła widoku. */
+export async function zGosciem(page: Page) {
+  await otworzTablice(page);
+  await oczekujPolaczenia(page);
+  const tablica = page.url().split("/").pop()!;
+  const { klucz } = await zapytaj(page, "POST", `/api/tablice/${tablica}/zaproszenia`, { osoby: 1 });
+  const gosc = await nowaOsoba(SERWER);
+  const dolaczenie = await fetch(`${SERWER}/api/dolaczenie`, {
+    method: "POST",
+    headers: { Origin: SERWER, Cookie: gosc.cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ klucz }),
+  });
+  expect(dolaczenie.ok, `dołączenie: ${dolaczenie.status}`).toBe(true);
+  const otworzKarte = () => Karta.otworz({ adres: SERWER, tablica }, gosc);
+  return { nick: gosc.nick, karta: await otworzKarte(), otworzKarte };
 }

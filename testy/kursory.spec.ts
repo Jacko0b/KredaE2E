@@ -15,6 +15,7 @@ import {
   stan,
   wlasciciel,
   zaproszona,
+  zGosciem,
 } from "./dwie-osoby";
 import { Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO } from "./konta";
@@ -207,6 +208,22 @@ test("po skoku do widoku osoby jej kursor jest we właściwym miejscu ekranu", a
 
   // Okna mają ten sam rozmiar, więc po skoku widzę to samo miejsce pod tym samym punktem ekranu.
   await oczekujKursora(ola.page, { x: 500, y: 300 });
+});
+
+test("kursor osoby, która skoczyła na drugi koniec tablicy, jest tam we właściwym miejscu i dalej idzie za nią", async ({ page }) => {
+  const { nick, karta } = await zGosciem(page);
+  karta.wyslij({ typ: "kursor", x: 5000, y: 3000 });
+  await oczekujKursora(page, { x: 500, y: 300 });
+
+  const [x, y] = [100_000_000, -100_000_000];
+  karta.wyslij({ typ: "widok", x, y, szerokosc: 12800, wysokosc: 7200, temu: 0 }); // całe okno testu przy 100%
+  karta.wyslij({ typ: "kursor", x: x + 5000, y: y + 3000 });
+  await expect(kursory(page), "kursor odszedł z ekranu").not.toBeInViewport();
+  await obecnosc(page).getByRole("button", { name: `Przejdź do widoku: ${nick}` }).click();
+  await oczekujKursora(page, { x: 500, y: 300 });
+
+  karta.wyslij({ typ: "kursor", x: x + 7000, y: y + 4000 });
+  await oczekujKursora(page, { x: 700, y: 400 });
 });
 
 /** Lista miejsc, które strona wysyła jako swój kursor. Dopisuje się sama. */
