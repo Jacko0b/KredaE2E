@@ -1,6 +1,8 @@
 /**
  * KRE-023: cofnij i ponów dotyczą tylko własnych działań, a skutek widzą wszyscy i zostaje po odświeżeniu. Obie
  * przeglądarki mają to samo okno i nie przesuwają widoku, więc ten sam punkt ekranu to ten sam punkt tablicy.
+ * KRE-065: historia pomija to, czego serwer nie przyjął. Odmowę udaje pośrednik WebSocketu w przeglądarce, który zamiast
+ * przekazać listę serwerowi odsyła „blad” z jej identyfikatorem.
  * Potrzebne są przyciski „Cofnij” i „Ponów” obok nazwy tablicy, z atrybutem disabled. Nowych data-testid nie trzeba.
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
@@ -10,11 +12,19 @@ import {
   oczekujKoloru,
   oczekujPolaczenia,
   oczekujPustki,
+  stan,
   wlasciciel,
   zaproszona,
 } from "./dwie-osoby";
 import { sprzatajPoTestach } from "./serwer";
-import { otworzTablice, przeciagnij, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
+import {
+  narysujDlugaKreske,
+  otworzTablice,
+  przeciagnij,
+  type Punkt,
+  wybierz,
+  wybierzWPanelu,
+} from "./tablica";
 
 sprzatajPoTestach();
 
@@ -207,4 +217,167 @@ test("cofnięcie dodania kreski, którą ktoś już usunął, nie daje błędu, 
   await expect(cofnij(ola)).toBeDisabled();
   await expect(obecnosc(ola).getByRole("alert")).toHaveCount(0);
   expect(bledy).toEqual([]);
+});
+
+/** Stoi między stroną a serwerem. Trzeba go założyć, zanim strona otworzy tablicę. */
+async function posrednik(page: Page) {
+  const decyzje: boolean[] = [];
+  let bezOdpowiedzi = 0;
+  let siec = true;
+  let zamknij = async () => {};
+  await page.routeWebSocket(/\/api\/tablice\/[^/]+\/ws$/, (strona) => {
+    if (!siec) return void strona.close({ code: 1001 });
+    const serwer = strona.connectToServer();
+    zamknij = () => strona.close({ code: 1001 });
+    strona.onMessage((tekst) => {
+      const { typ, id } = JSON.parse(tekst.toString());
+      if (typ === "zmiana" && decyzje.shift()) {
+        strona.send(JSON.stringify({ typ: "blad", id, powod: "odmowa w teście" }));
+        return;
+      }
+      if (typ === "zmiana") bezOdpowiedzi++;
+      serwer.send(tekst);
+    });
+    serwer.onMessage((tekst) => {
+      if (JSON.parse(tekst.toString()).typ === "potwierdzenie") bezOdpowiedzi--;
+      strona.send(tekst);
+    });
+  });
+  return {
+    /** Kolejne wartości dotyczą kolejnych list zmian wysłanych przez stronę: `true` to odmowa. */
+    odrzuc: (...ktore: boolean[]) => void decyzje.push(...ktore),
+    /**
+     * Czeka, aż serwer potwierdzi wszystko, co dostał. Spóźnione potwierdzenie zdjęłoby komunikat o późniejszej odmowie.
+     */
+    oczekujZapisu: () => expect.poll(() => bezOdpowiedzi, "serwer potwierdził listy").toBe(0),
+    async zerwij() {
+      siec = false;
+      await zamknij();
+    },
+    przywroc: () => void (siec = true),
+  };
+}
+
+async function tablicaZPosrednikiem(page: Page) {
+  const serwer = await posrednik(page);
+  await otworzTablice(page);
+  await oczekujPolaczenia(page);
+  await wybierz(page, "Ołówek");
+  return serwer;
+}
+
+const komunikat = (page: Page) => obecnosc(page).getByRole("alert");
+
+async function narysujZapisana(page: Page, serwer: Awaited<ReturnType<typeof posrednik>>, y: number) {
+  await narysuj(page, y);
+  await oczekujKoloru(page, CZARNY, poziomo(y));
+  await serwer.oczekujZapisu();
+}
+
+test("po odrzuconej drugiej kresce jedno „Cofnij” usuwa pierwszą", async ({ page }) => {
+  const serwer = await tablicaZPosrednikiem(page);
+  await narysujZapisana(page, serwer, 260);
+  serwer.odrzuc(true);
+  await narysuj(page, 360);
+  await expect(komunikat(page)).toBeVisible();
+  await oczekujPustki(page, poziomo(360));
+
+  await cofnij(page).click();
+
+  await oczekujPustki(page, [...poziomo(260), ...poziomo(360)]);
+  await expect(cofnij(page)).toBeDisabled();
+  await expect(ponow(page)).toBeEnabled();
+});
+
+test("po odrzuceniu jedynej zmiany „Cofnij” i „Ponów” są nieaktywne", async ({ page }) => {
+  const serwer = await tablicaZPosrednikiem(page);
+  serwer.odrzuc(true);
+  await narysuj(page, 260);
+  await expect(komunikat(page)).toBeVisible();
+  await oczekujPustki(page, poziomo(260));
+
+  await expect(cofnij(page)).toBeDisabled();
+  await expect(ponow(page)).toBeDisabled();
+});
+
+test("odrzucone cofnięcie zostawia kreskę i można je powtórzyć", async ({ page }) => {
+  const serwer = await tablicaZPosrednikiem(page);
+  await narysujZapisana(page, serwer, 260);
+
+  serwer.odrzuc(true);
+  await cofnij(page).click();
+  await expect(komunikat(page)).toBeVisible();
+  await oczekujKoloru(page, CZARNY, poziomo(260));
+  await expect(cofnij(page)).toBeEnabled();
+  await expect(ponow(page)).toBeDisabled();
+
+  await cofnij(page).click();
+  await oczekujPustki(page, poziomo(260));
+  await serwer.oczekujZapisu();
+  await page.reload();
+  await oczekujPolaczenia(page);
+  await oczekujPustki(page, poziomo(260));
+});
+
+test("odrzucone ponowienie nie przywraca kreski i można je powtórzyć", async ({ page }) => {
+  const serwer = await tablicaZPosrednikiem(page);
+  await narysujZapisana(page, serwer, 260);
+  await cofnij(page).click();
+  await oczekujPustki(page, poziomo(260));
+  await serwer.oczekujZapisu();
+
+  serwer.odrzuc(true);
+  await ponow(page).click();
+  await expect(komunikat(page)).toBeVisible();
+  await oczekujPustki(page, poziomo(260));
+  await expect(ponow(page)).toBeEnabled();
+  await expect(cofnij(page)).toBeDisabled();
+
+  await ponow(page).click();
+  await oczekujKoloru(page, CZARNY, poziomo(260));
+  await expect(cofnij(page)).toBeEnabled();
+  await expect(ponow(page)).toBeDisabled();
+});
+
+test("gdy z bardzo długiej kreski serwer przyjął tylko część, „Cofnij” usuwa tę część", async ({ page }) => {
+  const serwer = await tablicaZPosrednikiem(page);
+  // Długa kreska to dwie listy: pierwsza kończy się w okolicy x = 800.
+  const przyjete = [{ x: 500, y: 310 }];
+  const odrzucone = [{ x: 950, y: 310 }];
+  serwer.odrzuc(false, true);
+  await narysujDlugaKreske(page);
+  await oczekujPustki(page, odrzucone);
+  await oczekujKoloru(page, CZARNY, przyjete);
+  await serwer.oczekujZapisu();
+  await expect(cofnij(page)).toBeEnabled();
+
+  await cofnij(page).click();
+  await oczekujPustki(page, [...przyjete, ...odrzucone]);
+  await expect(cofnij(page)).toBeDisabled();
+
+  await ponow(page).click();
+  await oczekujKoloru(page, CZARNY, przyjete);
+  await oczekujPustki(page, odrzucone);
+});
+
+test("kreski narysowane bez sieci cofają się jak zwykle, przed powrotem połączenia i po nim", async ({ page }) => {
+  const serwer = await tablicaZPosrednikiem(page);
+  await serwer.zerwij();
+  await expect(stan(page)).not.toContainText("Połączono");
+  await narysuj(page, 260);
+  await narysuj(page, 360);
+  await cofnij(page).click();
+  await oczekujPustki(page, poziomo(360));
+  await oczekujKoloru(page, CZARNY, poziomo(260));
+
+  serwer.przywroc();
+  await oczekujPolaczenia(page);
+  await serwer.oczekujZapisu();
+  await cofnij(page).click();
+  await oczekujPustki(page, [...poziomo(260), ...poziomo(360)]);
+  await expect(cofnij(page)).toBeDisabled();
+  await serwer.oczekujZapisu();
+  await page.reload();
+  await oczekujPolaczenia(page);
+  await oczekujPustki(page, [...poziomo(260), ...poziomo(360)]);
 });
