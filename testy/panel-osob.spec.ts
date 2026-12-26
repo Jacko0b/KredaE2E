@@ -225,8 +225,8 @@ async function odstep(a: Locator, b: Locator) {
   );
 }
 
-// Mały tablet i telefon poziomo.
-for (const [width, height] of [[600, 844], [667, 375]]) {
+// Mały tablet, telefon poziomo i niskie okno, w którym przybliżanie stoi nad paskiem, więc panel rysowania leży wyżej.
+for (const [width, height] of [[600, 844], [667, 375], [600, 400]]) {
   test(`w oknie ${width}×${height} panel osób ma odstęp od panelu rysowania`, async ({ browser }) => {
     const rozlacz: { teraz?: () => Promise<void> } = {};
     const ola = await wlasciciel(browser, {}, async (page) => {
@@ -262,6 +262,28 @@ for (const [width, height] of [[600, 844], [667, 375]]) {
   });
 }
 
+for (const [width, height] of [[667, 375], [844, 390], [640, 360]]) {
+  test(`w oknie ${width}×${height} po nieudanym usunięciu widać przyciski pytania i fokus w nim zostaje`, async ({ browser }) => {
+    const [ola, kuba] = await razem(browser, 1);
+    const { page } = ola;
+    await page.route(/\/czlonkowie\//, (zadanie) => zadanie.abort());
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await oczekujPolaczenia(page);
+    await otworzPanel(page);
+    await naglowek(page).click();
+
+    const wierszKuby = wiersz(page, kuba.nick);
+    await usun(wierszKuby).click();
+    await usun(wierszKuby).click();
+    await expect(obecnosc(page).getByRole("alert")).toContainText("Nie udało się usunąć osoby.");
+    await expect(usun(wierszKuby)).toBeFocused();
+    await expect(usun(wierszKuby)).toBeInViewport({ ratio: 1 });
+    await expect(wierszKuby.getByRole("button", { name: /^Anuluj/ })).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => odstep(obecnosc(page), panelRysowania(page))).toBeGreaterThanOrEqual(8);
+  });
+}
+
 // Oba kłopoty naraz zajmują najwięcej miejsca. Mierzone są karta i komunikat, bo mogą wystawać poza obszar „Osoby”.
 test("odrzucona zmiana i rozłączenie naraz mieszczą się nad panelem rysowania także w małym oknie", async ({ page }) => {
   const { komunikat, rozlacz } = await zOdrzuconaZmiana(page);
@@ -272,7 +294,7 @@ test("odrzucona zmiana i rozłączenie naraz mieszczą się nad panelem rysowani
 
   for (const rozwiniety of ["true", "false"]) {
     if ((await naglowek(page).getAttribute("aria-expanded")) !== rozwiniety) await naglowek(page).click();
-    for (const [width, height] of [[667, 375], [640, 360], [844, 390], [320, 568], [600, 844]]) {
+    for (const [width, height] of [[667, 375], [640, 360], [560, 432], [844, 390], [320, 568], [600, 844]]) {
       await page.setViewportSize({ width, height });
       for (const [nazwa, element] of Object.entries({ komunikat, polacz })) {
         const kiedy = `${nazwa}, ${width}×${height}, rozwinięty: ${rozwiniety}`;
