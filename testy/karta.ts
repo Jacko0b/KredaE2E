@@ -26,6 +26,7 @@ type Wiadomosc = {
   odNowa?: boolean;
   dalej?: boolean;
   powod?: string;
+  nazwa?: string;
   przesuniecia?: number[][];
   elementy?: Element[] | null;
   usuniete?: string[] | null;
