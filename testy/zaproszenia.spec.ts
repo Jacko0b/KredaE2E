@@ -372,3 +372,47 @@ test("logowanie bez zaproszenia i po wygaśnięciu sesji nie ma przycisku „Nie
   await expect(zaloguj).toBeVisible();
   await expect(nieMamKonta).toBeHidden();
 });
+
+// KRE-038. Ucięty tekst też jest „widoczny”, więc test mierzy, czy mieści się w swoim elemencie i w oknie.
+test("pytanie o usunięcie osoby i nick z 30 znaków widać w całości, a przyciski stoją pod nimi", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await wlascicielNaTablicy(page);
+  const { klucz } = await utworzLink(page);
+  // Szeroki nick bez miejsc do złamania nie mieści się w jednym wierszu. Losowa końcówka: jest wolny w bazie.
+  const nick = `${"W".repeat(22)}${randomUUID().slice(0, 8)}`;
+  expect((await zalozKonto({ nick, haslo: HASLO, klucz })).ok).toBe(true);
+
+  const okno = await otworzOkno(page);
+  await okno.getByRole("button", { name: `Usuń: ${nick}` }).click();
+  const pytanie = okno.getByText("Usunąć tę osobę?", { exact: true });
+  const podNickiem = okno.getByText(nick, { exact: true });
+  const przyciski = [`Anuluj: ${nick}`, `Usuń: ${nick}`].map((name) => okno.getByRole("button", { name }));
+
+  for (const ekran of [{ width: 360, height: 640 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(ekran);
+    const gdzie = `na ekranie ${ekran.width} px`;
+    // Bez przewijania w teście: po „Usuń” wszystko ma być na ekranie.
+    for (const element of [pytanie, podNickiem, ...przyciski]) {
+      await expect(element, gdzie).toBeInViewport({ ratio: 1 });
+    }
+    for (const tekst of [pytanie, podNickiem]) {
+      const uciete = await tekst.evaluate((e) => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight);
+      expect(uciete, `ucięty tekst „${await tekst.innerText()}” ${gdzie}`).toBe(false);
+    }
+
+    const panel = (await okno.boundingBox())!;
+    const nickProstokat = (await podNickiem.boundingBox())!;
+    for (const element of [pytanie, podNickiem, ...przyciski]) {
+      const p = (await element.boundingBox())!;
+      expect(p.x, `lewa krawędź w panelu ${gdzie}`).toBeGreaterThanOrEqual(panel.x);
+      expect(p.x + p.width, `prawa krawędź w panelu ${gdzie}`).toBeLessThanOrEqual(panel.x + panel.width);
+    }
+    for (const przycisk of przyciski) {
+      const p = (await przycisk.boundingBox())!;
+      expect(p.height, `wysokość przycisku ${gdzie}`).toBeGreaterThanOrEqual(44);
+      expect(p.y, `przycisk pod tekstem ${gdzie}`).toBeGreaterThanOrEqual(nickProstokat.y + nickProstokat.height);
+    }
+    // Jeden wiersz nicku ma 20 px: na telefonie ten nick musi się złamać.
+    if (ekran.width === 360) expect(nickProstokat.height, "nick w kilku wierszach").toBeGreaterThan(20);
+  }
+});
