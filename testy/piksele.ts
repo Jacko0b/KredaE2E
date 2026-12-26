@@ -1,7 +1,8 @@
 /**
  * Odczyt pikseli ze zrzutu ekranu w testach płótna. Test sprawdza to, co widać, więc nie zależy od liczby i układu warstw.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { ramka } from "./uklad";
 
 export type Prostokat = { x0: number; y0: number; x1: number; y1: number };
 
@@ -62,4 +63,28 @@ export async function farba(page: Page, wycinek = POLE): Promise<Prostokat | nul
   if (!zajete) return null;
   const { x, y } = wycinek;
   return { x0: x + zajete.x0, y0: y + zajete.y0, x1: x + zajete.x1, y1: y + zajete.y1 };
+}
+
+/**
+ * Liczba kolumn pikseli pod polem formularza, w których nie widać ciemnego obrysu fokusu: 0 znaczy, że dolna krawędź
+ * obrysu jest cała. Zaokrąglone rogi są pominięte. Działa na ekranie o zwykłej gęstości.
+ */
+export async function przerwyWDolnymObrysie(page: Page, pole: Locator) {
+  const { x, y, width, height } = await ramka(pole);
+  const lewy = Math.ceil(x + 24);
+  const gora = Math.ceil(y + height + 1);
+  const pas = { x: lewy, y: gora, width: Math.floor(x + width - 24) - lewy, height: Math.floor(y + height + 7) - gora };
+  return policzPiksele(page, pas, ({ width, height, data }) => {
+    let przerwy = 0;
+    for (let kolumna = 0; kolumna < width; kolumna++) {
+      let widac = false;
+      for (let wiersz = 0; wiersz < height; wiersz++) {
+        const i = (wiersz * width + kolumna) * 4;
+        // Obrys jest prawie czarny. Ramka pola jest jaśniejsza, więc nie zostanie za niego wzięta.
+        if (Math.max(data[i], data[i + 1], data[i + 2]) < 80) widac = true;
+      }
+      if (!widac) przerwy++;
+    }
+    return przerwy;
+  });
 }

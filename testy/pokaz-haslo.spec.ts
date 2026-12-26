@@ -1,9 +1,11 @@
 /**
  * KRE-036: przełącznik „Pokaż hasło” na logowaniu i przy zakładaniu konta, tuż pod polem hasła.
+ * KRE-064: przełącznik nie zasłania obrysu fokusu pola hasła.
  * Odpowiedź na logowanie podstawia test, więc powtarzanie go nie spowalnia kolejnych prób na serwerze.
  */
 import { randomBytes } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { przerwyWDolnymObrysie } from "./piksele";
 import { ramka } from "./uklad";
 
 test.use({ actionTimeout: 10_000, viewport: { width: 390, height: 844 } });
@@ -110,4 +112,22 @@ test("przy 390×844 logowanie z błędem i przełącznikiem mieści się bez prz
   await expect(pokaz(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Nie mam konta" })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(844);
+});
+
+test.describe("obrys fokusu pola hasła", () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("na logowaniu jest cały, także z myszą nad przełącznikiem", async ({ page }) => {
+    await page.goto("/");
+    await page.getByLabel("Nick").focus();
+    await page.keyboard.press("Tab");
+    await expect(pole(page)).toBeFocused();
+    await expect.poll(() => przerwyWDolnymObrysie(page, pole(page)), { message: "przerwy w obrysie" }).toBe(0);
+
+    await pokaz(page).hover();
+    await expect(pole(page)).toBeFocused();
+    await expect
+      .poll(() => przerwyWDolnymObrysie(page, pole(page)), { message: "przerwy w obrysie z myszą nad przełącznikiem" })
+      .toBe(0);
+  });
 });
