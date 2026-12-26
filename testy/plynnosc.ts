@@ -92,7 +92,7 @@ export function oczekujPlynnosci({ odstepy, kod }: Pomiar) {
  * Rysuje krótkie fale po 40 ruchów, co drugą penem: tyle, że narysowanie wszystkich od nowa trwa dużo dłużej niż klatka.
  * Zdarzenia powstają w stronie, bo wysłanie tylu z testu trwałoby minuty. To tylko tło pomiaru, a nie to, co mierzymy.
  */
-export async function narysujFale(page: Page, poczatki: Punkt[]) {
+async function narysujFale(page: Page, poczatki: Punkt[]) {
   await page.evaluate((poczatki) => {
     const { width, height } = document.documentElement.getBoundingClientRect();
     const cel = document.elementFromPoint(width / 2, height / 2)!;
@@ -113,4 +113,11 @@ export async function narysujFale(page: Page, poczatki: Punkt[]) {
       cel.dispatchEvent(zdarzenie("pointerup", 40));
     });
   }, poczatki);
+}
+
+/** Pokrywa kreskami ekran 1920×1080. Ołówek musi być już wybrany. Zwraca początki kresek. */
+export async function narysuj2000Kresek(page: Page): Promise<Punkt[]> {
+  const poczatki = Array.from({ length: 2000 }, (_, i) => ({ x: 200 + (i % 50) * 30, y: 150 + Math.floor(i / 50) * 20 }));
+  await narysujFale(page, poczatki);
+  return poczatki;
 }

@@ -5,7 +5,7 @@
  */
 import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { farba, type Prostokat } from "./piksele";
-import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
+import { mierzKlatki, narysuj2000Kresek, oczekujPlynnosci } from "./plynnosc";
 import {
   dotyk,
   dwieKlatki,
@@ -351,8 +351,7 @@ test("przy 2000 kresek na ekranie przesuwanie nie gubi klatek", async ({ page })
   await page.setViewportSize({ width: 1920, height: 1080 });
   await otworzTablice(page);
   await wybierz(page, "Ołówek");
-  const poczatki = Array.from({ length: 2000 }, (_, i) => ({ x: 200 + (i % 50) * 30, y: 150 + Math.floor(i / 50) * 20 }));
-  await narysujFale(page, poczatki);
+  await narysuj2000Kresek(page);
   await wybierz(page, "Łapka");
   const przed = await page.screenshot();
 

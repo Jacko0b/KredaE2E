@@ -18,7 +18,7 @@ import {
 } from "./dwie-osoby";
 import { Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO } from "./konta";
-import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
+import { mierzKlatki, narysuj2000Kresek, oczekujPlynnosci } from "./plynnosc";
 import { SERWER, sprzatajPoTestach } from "./serwer";
 import {
   dotyk,
@@ -31,6 +31,7 @@ import {
   wybierz,
   wybierzWPanelu,
 } from "./tablica";
+import { liczZatwierdzenia } from "./zatwierdzenia";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -294,22 +295,6 @@ async function wybierzWPaneluPrzyStojacymZegarze(page: Page) {
   await zatrzymajZegar(page);
 }
 
-/** Licznik zatwierdzeń Reacta: React zgłasza każde narzędziom programisty, także w zbudowanej aplikacji. */
-async function liczZatwierdzenia(page: Page) {
-  await page.addInitScript(() => {
-    const okno = window as unknown as Record<string, unknown> & { zatwierdzenia: number };
-    okno.zatwierdzenia = 0;
-    okno.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
-      supportsFiber: true,
-      inject: () => 1,
-      onCommitFiberRoot: () => okno.zatwierdzenia++,
-      onCommitFiberUnmount: () => {},
-      onPostCommitFiberRoot: () => {},
-    };
-  });
-  return () => page.evaluate(() => (window as unknown as { zatwierdzenia: number }).zatwierdzenia);
-}
-
 test("dziesięć ruszających się kursorów nie psuje płynności i nie odświeża paneli", async ({ browser }) => {
   let zatwierdzenia = async () => 0;
   const { ola, kuba } = await dwoje(browser, async (page) => {
@@ -320,8 +305,7 @@ test("dziesięć ruszających się kursorów nie psuje płynności i nie odświe
   expect(await zatwierdzenia(), "licznik renderowań nie działa").toBeGreaterThan(0);
 
   await wybierz(page, "Ołówek");
-  const poczatki = Array.from({ length: 2000 }, (_, i) => ({ x: 200 + (i % 50) * 30, y: 150 + Math.floor(i / 50) * 20 }));
-  await narysujFale(page, poczatki);
+  await narysuj2000Kresek(page);
   await expect(page.getByRole("button", { name: "Cofnij", exact: true })).toBeEnabled();
 
   // Dziesięć kart jednej osoby: każda ma swój kursor.
@@ -369,6 +353,7 @@ test("własna mysz wysyłająca kursor nie odświeża paneli, a druga osoba go w
   });
   await dwieKlatki(ola.page);
   const przed = await zatwierdzenia();
+  expect(przed, "licznik renderowań nie działa").toBeGreaterThan(0);
 
   await ola.page.mouse.move(300, 300);
   await ola.page.mouse.move(700, 450, { steps: 40 });
