@@ -64,6 +64,7 @@ const adresWs = ({ adres, tablica }: Miejsce) => `${adres.replace("http", "ws")}
 class Karta {
   readonly odebrane: Wiadomosc[] = [];
   zamknieta = false;
+  private powodZamkniecia = "";
   private sluchacze = new Set<() => void>();
 
   private constructor(readonly ws: WebSocket) {
@@ -71,8 +72,9 @@ class Karta {
       this.odebrane.push(JSON.parse(dane.toString()));
       this.powiadom();
     });
-    ws.on("close", () => {
+    ws.on("close", (kod, opis) => {
       this.zamknieta = true;
+      this.powodZamkniecia = `${kod} ${opis}`;
       this.powiadom();
     });
     ws.on("error", () => {}); // zerwanie widać po zdarzeniu "close"
@@ -115,7 +117,7 @@ class Karta {
       const sprawdz = () => {
         const w = wynik();
         if (w !== undefined) koniec(() => gotowe(w));
-        else if (this.zamknieta) porazka("połączenie zamknięte");
+        else if (this.zamknieta) porazka(`połączenie zamknięte (${this.powodZamkniecia})`);
       };
       const budzik = setTimeout(() => porazka(`brak w ciągu ${limit} ms`), limit);
       this.sluchacze.add(sprawdz);
@@ -545,8 +547,8 @@ test("nieodbierające karty wielu osób mieszczą się w 60 MB, a na innej tabli
       return autor;
     }),
   );
-  // Rund jest mniej niż 100, więc nikt nie przekroczy limitu wiadomości na sekundę.
-  for (let i = 0; i < 90; i++) {
+  // Z prośbami 19 kart o kawałek każda osoba wysyła mniej niż 100 wiadomości, więc nie przekroczy limitu na sekundę.
+  for (let i = 0; i < 80; i++) {
     const element = kreska(TU);
     await Promise.all([
       rysujaca.zapisz([dodaj(element)]).then(() => ogladajaca.zmianaElementu(element.id)),
@@ -614,12 +616,13 @@ test("duże przywrócenia na wielu tablicach naraz mieszczą się w 60 MB", asyn
   const dane = katalogTymczasowy();
   const program = join(KORZEN, "KredaE2E/.wyniki/kreda/kreda");
   const pierwszy = await uruchom({ dane, program });
-  const osoby = await Promise.all(Array.from({ length: 3 }, () => nowaOsoba(pierwszy.adres, { dane })));
-  // Każda osoba usuwa na 19 swoich tablicach kreski, które zajmują razem prawie 1 MB.
+  const osoby = await Promise.all(Array.from({ length: 12 }, () => nowaOsoba(pierwszy.adres, { dane })));
+  // Każda osoba usuwa na 5 swoich tablicach kreski, które na każdej zajmują prawie 1 MB. Wysyła przy tym 90 wiadomości,
+  // więc nawet na najszybszym komputerze nie przekroczy limitu 100 na sekundę.
   const usuniete = await Promise.all(
     osoby.map(async (osoba) => {
       const tablice: { osoba: Osoba; tablica: string; ids: string[] }[] = [];
-      for (let t = 0; t < 19; t++) {
+      for (let t = 0; t < 5; t++) {
         const tablica = await utworzTablice(pierwszy.adres, osoba.cookie);
         const karta = await Karta.otworz({ adres: pierwszy.adres, tablica }, osoba);
         const kreski = Array.from({ length: 17 }, () => kreska(TU, 5000));
