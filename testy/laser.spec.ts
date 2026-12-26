@@ -100,6 +100,8 @@ async function zatrzymajZegar(page: Page) {
 
 /** Kolor kółka Kuby w panelu osób. Kuba wszedł drugi, więc to nie jest domyślny kolor pierwszej osoby. */
 async function kolorKuby(page: Page, nick: string): Promise<Kolor> {
+  // Gdy przychodzi widok Kuby, jego wiersz staje się przyciskiem z nowym kółkiem. Stare, odpięte, nie ma koloru.
+  await expect(obecnosc(page).getByRole("button", { name: `Przejdź do widoku: ${nick}` })).toBeVisible();
   return obecnosc(page)
     .getByRole("listitem")
     .filter({ hasText: nick })
