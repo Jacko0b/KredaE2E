@@ -5,6 +5,9 @@
  * „Grubość zakreślacza” z wartością w jednostkach tablicy, a po próbkach palety pole <input type="color"> z
  * aria-label="Własny kolor" w <label>, który ma aria-current="true", gdy wybrany jest kolor spoza palety.
  * Ustawienia leżą w localStorage pod kluczem „kreda.rysowanie”. Nowych data-testid nie trzeba.
+ *
+ * KRE-055: pasek w kolorze narzędzia na przycisku „Rysowanie”, sprawdzany po pikselach w miejscu z projektu: 24×6 px
+ * razem z obwódką 1 px, na środku, 2 px pod ikoną 24×24 px, a ikona z paskiem są wyśrodkowane w przycisku 44×44 px.
  */
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -16,20 +19,25 @@ import {
   wlasciciel,
   zaproszona,
 } from "./dwie-osoby";
+import { policzPiksele } from "./piksele";
 import { sprzatajPoTestach } from "./serwer";
 import {
   dwieKlatki,
   otworzPanel,
   otworzTablice,
   panelRysowania,
+  pasekNarzedzi,
   poziomo,
   przeciagnij,
   rysowanie,
   suwakGrubosci,
   wlasnyKolor,
   wPanelu,
+  wybierz,
+  wybierzWPanelu,
   zamknijPanel,
 } from "./tablica";
+import { ramka } from "./uklad";
 
 sprzatajPoTestach();
 
@@ -424,3 +432,94 @@ test("własny kolor taki jak z palety nie blokuje okna wyboru", async ({ page })
   await wlasnyKolor(page).click();
   await oczekujOkna(page, true, "własny równy wybranemu: kliknięcie otwiera okno");
 });
+
+const ZOLTY_AKTYWNY: Kolor = [255, 204, 0]; // $color-active
+const OBWODKA: Kolor = [118, 118, 118]; // $color-field
+
+type Punkty = [x: number, y: number][];
+
+// Punkty względem lewego górnego rogu przycisku. Pasek zajmuje x od 10 do 33 i y od 32 do 37.
+const WYPELNIENIE: Punkty = [[14, 33], [22, 34], [22, 35], [29, 36]];
+const KRAWEDZIE: Punkty = [[14, 32], [22, 32], [29, 32], [14, 37], [22, 37], [29, 37]];
+const KONCE: Punkty = [[10, 35], [33, 35]]; // zaokrąglone, więc obwódka miesza się tu z tłem
+const WOKOL: Punkty = [[22, 31], [22, 39], [8, 35], [35, 35]]; // w tym przerwa między ikoną a paskiem
+
+/** Na przycisku „Rysowanie” widać pasek w kolorze `kolor`, z obwódką, na tle przycisku `tlo`. */
+async function oczekujPaska(page: Page, kolor: Kolor, kiedy: string, tlo: Kolor = ZOLTY_AKTYWNY) {
+  // Mysz nad przyciskiem zmieniałaby jego tło.
+  await page.mouse.move(600, 400);
+  const oczekiwane = [
+    ...WYPELNIENIE.map((punkt) => ({ punkt, ma: kolor })),
+    ...KRAWEDZIE.map((punkt) => ({ punkt, ma: OBWODKA })),
+    ...KONCE.map((punkt) => ({ punkt, ma: OBWODKA, luz: 30 })),
+    ...WOKOL.map((punkt) => ({ punkt, ma: tlo })),
+  ];
+  await expect
+    .poll(async () => {
+      const { x, y } = await ramka(rysowanie(page));
+      const piksele = await policzPiksele(
+        page,
+        { x, y, width: 44, height: 44 },
+        ({ width, data }, punkty: Punkty) =>
+          punkty.map(([px, py]) => [...data.slice(4 * (py * width + px), 4 * (py * width + px) + 3)]),
+        oczekiwane.map(({ punkt }) => punkt),
+      );
+      // Zwraca tylko niezgodne punkty, żeby z błędu było widać, gdzie i co jest zamiast oczekiwanego koloru.
+      return oczekiwane.flatMap(({ punkt, ma, luz = 2 }: { punkt: Punkty[number]; ma: Kolor; luz?: number }, i) =>
+        ma.every((skladowa, j) => Math.abs(skladowa - piksele[i][j]) <= luz) ? [] : [{ punkt, ma, jest: piksele[i] }],
+      );
+    }, `pasek na „Rysowaniu”: ${kiedy}`)
+    .toEqual([]);
+}
+
+test("„Rysowanie” pokazuje wybrany kolor po zamknięciu panelu i po odświeżeniu", async ({ page }) => {
+  await otworzTablice(page);
+  await oczekujPaska(page, CZARNY, "na początku");
+
+  await wybierzWPanelu(page, "Czerwony");
+  await oczekujPaska(page, CZERWONY, "po wyborze czerwonego");
+  await expect(rysowanie(page)).toHaveAccessibleName("Rysowanie");
+
+  await page.reload();
+  await oczekujPolaczenia(page);
+  await oczekujPaska(page, CZERWONY, "po odświeżeniu");
+});
+
+test("pasek na „Rysowaniu” ma kolor zakreślacza, także gdy wybrana jest gumka lub łapka", async ({ page }) => {
+  await otworzTablice(page);
+  await wybierzWPanelu(page, "Czerwony");
+  await wybierz(page, "Zakreślacz");
+  await expect(rysowanie(page).locator("img")).toHaveAttribute("src", "/zakreslacz.svg");
+  await oczekujPaska(page, ZOLTY, "po wyborze zakreślacza");
+
+  for (const narzedzie of ["Gumka", "Łapka"] as const) {
+    await wybierz(page, narzedzie);
+    await oczekujPaska(page, ZOLTY, `wybrane: ${narzedzie}`, BIALY);
+  }
+});
+
+test("biały i żółty pasek mają obwódkę na aktywnym i nieaktywnym „Rysowaniu”", async ({ page }) => {
+  await otworzTablice(page);
+  for (const [zapis, kolor] of [["#ffffff", BIALY], ["#ffcc00", ZOLTY_AKTYWNY]] as const) {
+    await otworzPanel(page);
+    await wlasnyKolor(page).fill(zapis);
+    await zamknijPanel(page);
+    await oczekujPaska(page, kolor, `${zapis} na aktywnym`);
+    await wybierz(page, "Łapka");
+    await oczekujPaska(page, kolor, `${zapis} na nieaktywnym`, BIALY);
+  }
+});
+
+for (const [width, height, szerokoscPaska, wysokoscPaska] of [
+  [390, 844, 300, 60],
+  [820, 1180, 60, 300],
+  [1440, 900, 60, 300],
+]) {
+  test(`w oknie ${width}×${height} pasek koloru nie powiększa przycisku ani paska narzędzi`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await otworzTablice(page);
+    await oczekujPaska(page, CZARNY, "widoczny");
+    expect(await ramka(rysowanie(page))).toMatchObject({ width: 44, height: 44 });
+    expect(await ramka(pasekNarzedzi(page))).toMatchObject({ width: szerokoscPaska, height: wysokoscPaska });
+  });
+}
