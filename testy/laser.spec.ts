@@ -4,7 +4,7 @@
  *
  * Czas w przeglądarce płynie tu tylko przez `page.clock.runFor`, więc wiek śladu strona musi liczyć zegarem, który
  * Playwright podmienia (`performance.now()`, znacznik z `requestAnimationFrame`), a nie z `event.timeStamp`.
- * Z projektu ekranu: przycisk „Laser”, linie 18, 6 i 2 px ekranu (poświata 25%, rdzeń, białe światło 90%),
+ * Z projektu ekranu: przycisk „Laser”, linie 6 i 2 px ekranu (rdzeń i białe światło 90%, bez poświaty),
  * pełna grubość przez 800 ms i zwężanie do zera do 2000 ms. Nowych data-testid nie trzeba.
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
@@ -33,6 +33,7 @@ test.describe.configure({ timeout: 90_000 });
 test.use({ actionTimeout: 15_000, navigationTimeout: 15_000, trace: "off" });
 
 const CZARNY: Kolor = [0, 0, 0];
+const BIALY: Kolor = [255, 255, 255];
 
 // Ślad biegnie poziomo między rzędami kropek tła (co 30 px), a przekrój w x = 495 leży między ich kolumnami.
 const Y = 315;
@@ -139,7 +140,7 @@ test("przytrzymanie rysuje ślad w moim kolorze, druga osoba widzi go na żywo, 
   for (const page of strony) {
     await oczekujKoloru(page, naBieli(kolor, 0.1), [{ x: X, y: Y }]); // światło
     await oczekujKoloru(page, kolor, [{ x: X, y: Y + 2 }]); // rdzeń
-    await oczekujKoloru(page, naBieli(kolor, 0.25), [{ x: X, y: Y + 6 }]); // poświata
+    await oczekujKoloru(page, BIALY, [{ x: X, y: Y + 6 }]); // obok rdzenia tło jest nietknięte
   }
 
   // Przycisk zostaje wciśnięty: ślad gaśnie sam, po trochu, a nie dopiero po puszczeniu.
