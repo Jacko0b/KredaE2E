@@ -24,7 +24,7 @@ async function otworzWOknie(page: Page, width: number, height: number) {
   await otworzTablice(page);
 }
 
-// Chromium ustawia :hover po dotknięciu z opóźnieniem, już po powrocie z tap(), więc najpierw na to czekamy.
+// Chromium może ustawić :hover dopiero po powrocie z tap(), więc najpierw na to czekamy.
 async function dotknij(element: Locator) {
   await element.tap();
   await expect.poll(() => element.evaluate((e) => e.matches(":hover")), "przeglądarka oznaczyła dotknięty element").toBe(true);
