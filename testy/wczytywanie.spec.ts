@@ -1,5 +1,5 @@
 /**
- * Dopisek „Wczytuję rysunek…” w panelu „Obecność”: widać go, gdy widoczne kawałki nie przychodzą dłużej niż 400 ms.
+ * Dopisek „Wczytuję rysunek…” w panelu „Osoby”: widać go, gdy widoczne kawałki nie przychodzą dłużej niż 400 ms.
  * Pośrednik WebSocketu wstrzymuje odpowiedzi serwera, a zegar strony stoi i rusza tylko przez `runFor`, więc wynik
  * nie zależy od szybkości komputera. Bez nowych data-testid: czytnik ekranu dostaje dopisek z obszaru aria-live="polite",
  * który jest w panelu zawsze.
@@ -126,7 +126,7 @@ for (const { width, height, widoczne } of OKNA) {
       "pasek narzędzi": pasekNarzedzi(page),
       "panel przybliżania": panelPrzyblizenia(page),
     };
-    await oczekujBrakuNachodzenia(panel, inne, "„Obecność”");
+    await oczekujBrakuNachodzenia(panel, inne, "„Osoby”");
     await page.keyboard.press("Escape");
     await expect(panelRysowania(page)).toBeHidden();
 

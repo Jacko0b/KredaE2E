@@ -38,7 +38,7 @@ async function oczekujZoltegoZObwodka(przycisk: Locator, obwodka: string, kiedy:
 async function oczekujWolnegoPaska(page: Page) {
   const inne = {
     "nagłówek": page.getByRole("heading", { name: "Tablica bez nazwy" }).locator(".."),
-    "przycisk „Zaproś”": page.getByRole("button", { name: "Zaproś" }),
+    "przycisk „Zaproś”": page.getByRole("button", { name: "Zaproś", exact: true }),
     "przybliżanie": przyblizanie(page),
   };
   await oczekujBrakuNachodzenia(pasek(page), inne, "pasek");
@@ -119,7 +119,7 @@ test.describe("dotykiem na telefonie", () => {
   test("naciśnięty przycisk ciemnieje, a po puszczeniu wraca do swojego tła", async ({ page }) => {
     await otworzTablice(page);
     const oddal = przyblizanie(page).getByRole("button", { name: "Oddal", exact: true });
-    const zapros = page.getByRole("button", { name: "Zaproś" });
+    const zapros = page.getByRole("button", { name: "Zaproś", exact: true });
 
     for (const [nazwa, przycisk, nacisniety] of [["Oddal", oddal, SZARY], ["Zaproś", zapros, CIEMNY_POMARANCZOWY]] as const) {
       const przed = await tlo(przycisk);
@@ -183,7 +183,7 @@ test("tylko aktywne narzędzie ma żółte tło i aria-pressed", async ({ page }
 test("mysz nad przyciskiem przyciemnia jego tło, a po zjechaniu tło wraca", async ({ page }) => {
   await otworzTablice(page);
   const oddal = przyblizanie(page).getByRole("button", { name: "Oddal", exact: true });
-  const zapros = page.getByRole("button", { name: "Zaproś" });
+  const zapros = page.getByRole("button", { name: "Zaproś", exact: true });
 
   for (const [nazwa, przycisk, zwykle, podMysza] of [
     ["Oddal", oddal, "rgba(0, 0, 0, 0)", SZARY],

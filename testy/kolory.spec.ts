@@ -2,7 +2,7 @@
  * Panel rysowania: otwieranie naciśnięciem i dotykiem, zamykanie, wielkość próbek i położenie w oknie.
  * Potrzebuje przycisku „Rysowanie” z aria-expanded i grupy (role="group") o nazwie „Narzędzia rysowania”, która jest
  * widoczna tylko wtedy, gdy panel jest otwarty. Położenie mierzy względem paska, przybliżania i obszaru (region)
- * „Obecność”. Bez nowych data-testid.
+ * „Osoby”. Bez nowych data-testid.
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { obecnosc, oczekujPolaczenia, przygotujRozlaczenie, stan } from "./dwie-osoby";
@@ -222,9 +222,9 @@ async function oczekujWolnegoMiejsca(page: Page, kiedy: string) {
   oczekujWSrodku(await ramka(panel(page)), { x: 0, y: 0, ...page.viewportSize()! }, `${kiedy}: panel w oknie`);
 
   const inne = {
-    "Obecność": obecnosc(page),
+    "Osoby": obecnosc(page),
     "nagłówek": page.getByRole("heading", { name: DLUGA_NAZWA }).locator(".."),
-    "przycisk „Zaproś”": page.getByRole("button", { name: "Zaproś" }),
+    "przycisk „Zaproś”": page.getByRole("button", { name: "Zaproś", exact: true }),
     "pasek narzędzi": pasekNarzedzi(page),
     "panel przybliżania": panelPrzyblizenia(page),
   };
@@ -257,7 +257,7 @@ for (const [width, height, oczekujMiejsca] of OKNA) {
     expect(await ramka(panel(page)), "rozłączenie nie przesuwa panelu").toEqual(ramkaPanelu);
     expect(
       await obecnosc(page).evaluate((element) => element.scrollHeight - element.clientHeight),
-      "cały tekst „Obecności” jest widoczny bez przewijania",
+      "cały tekst obszaru „Osoby” jest widoczny bez przewijania",
     ).toBeLessThanOrEqual(0);
   });
 }

@@ -211,8 +211,8 @@ test("Ctrl z kółkiem nie powiększa strony ani nad tablicą, ani nad panelami 
   await zakrecNad(napis(page), "panel przybliżania");
   await zakrecNad(page.getByRole("button", { name: "Gumka" }), "pasek narzędzi");
   await zakrecNad(page.getByRole("heading", { name: "Tablica bez nazwy" }), "nazwa tablicy");
-  await zakrecNad(page.getByRole("button", { name: "Zaproś" }), "przycisk „Zaproś”");
-  await page.getByRole("button", { name: "Zaproś" }).click();
+  await zakrecNad(page.getByRole("button", { name: "Zaproś", exact: true }), "przycisk „Zaproś”");
+  await page.getByRole("button", { name: "Zaproś", exact: true }).click();
   await zakrecNad(page.getByRole("dialog"), "okno „Zaproś”");
   await expect(napis(page), "nad panelami tablica też się nie przybliża").toHaveText("100%");
   await page.keyboard.press("Escape");
