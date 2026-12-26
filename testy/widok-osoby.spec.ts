@@ -1,18 +1,32 @@
 /**
- * KRE-089: klik w osobę w panelu przenosi do tego, co ona widzi. Tam, gdzie widok ma być z góry znany albo nieznany,
+ * KRE-089: klik w osobę w panelu przenosi do tego, co ona widzi. KRE-090: „Wróć” oddaje widok sprzed skoku. Tam, gdzie widok ma być z góry znany albo nieznany,
  * drugą osobę gra samo połączenie WebSocket, a gdzie ważne jest wysyłanie widoku przez klienta, druga przeglądarka.
  *
- * Z projektu ekranu testy zakładają przycisk „Przejdź do widoku: nick” w wierszu osoby, bez nowych data-testid.
+ * Z projektu ekranu testy zakładają przycisk „Przejdź do widoku: nick” w wierszu osoby, przycisk „Wróć” i grupę
+ * „Przybliżenie”, która po powrocie przyjmuje fokus, bez nowych data-testid.
  */
 import { randomUUID } from "node:crypto";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { obecnosc, oczekujKoloru, oczekujPolaczenia, wlasciciel, zapytaj, zaproszona } from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
 import { nowaOsoba } from "./konta";
-import { farba, type Wycinek } from "./piksele";
+import { farba, policzPiksele, POLE, type Wycinek } from "./piksele";
 import { przejdzTabDo } from "./przyciski";
 import { SERWER, sprzatajPoTestach } from "./serwer";
-import { napisPrzyblizenia, otworzTablice, poziomo, przeciagnij, przytrzymaj, wybierz } from "./tablica";
+import {
+  napisPrzyblizenia,
+  otworzPanel,
+  otworzTablice,
+  panelPrzyblizenia,
+  panelRysowania,
+  pasekNarzedzi,
+  poziomo,
+  przeciagnij,
+  przytrzymaj,
+  wybierz,
+  zamknijPanel,
+} from "./tablica";
+import { oczekujBrakuNachodzenia, oczekujWSrodku, ramka } from "./uklad";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -24,6 +38,8 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
 const doWidoku = (page: Page, nick: string) =>
   obecnosc(page).getByRole("button", { name: `Przejdź do widoku: ${nick}`, exact: true });
 
+const wroc = (page: Page) => page.getByRole("button", { name: "Wróć", exact: true });
+
 /** Okno testu (1280×720) przy 100% w dziesiątych częściach jednostki, więc skok tam daje dokładnie 100% i ten róg. */
 const widok = (x: number, y: number, temu = 0) => ({ typ: "widok", x, y, szerokosc: 12800, wysokosc: 7200, temu });
 
@@ -31,6 +47,10 @@ const widok = (x: number, y: number, temu = 0) => ({ typ: "widok", x, y, szeroko
 async function zGosciem(page: Page) {
   await otworzTablice(page);
   await oczekujPolaczenia(page);
+  return dolaczGoscia(page);
+}
+
+async function dolaczGoscia(page: Page) {
   const tablica = page.url().split("/").pop()!;
   const { klucz } = await zapytaj(page, "POST", `/api/tablice/${tablica}/zaproszenia`, { osoby: 1 });
   const gosc = await nowaOsoba(SERWER);
@@ -74,8 +94,7 @@ async function oczekujKreskiW(page: Page, cel: number) {
  * Klika przycisk i w każdej klatce czyta z płócien, gdzie w wierszu y = 300 zaczyna się kreska. Zwraca kolejne położenia
  * i czas od kliknięcia do dojścia w okolice `cel` (null, gdy nie doszła). Mierzy w stronie, bez czasu samego testu.
  */
-async function klikajIMierz(page: Page, nick: string, cel: number) {
-  const przycisk = doWidoku(page, nick);
+async function klikajIMierz(page: Page, przycisk: Locator, cel: number) {
   await expect(przycisk).toBeVisible();
   await page.evaluate((cel) => {
     const kreska = () => {
@@ -117,7 +136,7 @@ test("klik w osobę przenosi płynnie do jej widoku w mniej niż pół sekundy",
   await oczekujKreskiW(page, 900);
   karta.wyslij(widok(4000, 0));
 
-  const { czas, polozenia } = await klikajIMierz(page, nick, 500);
+  const { czas, polozenia } = await klikajIMierz(page, doWidoku(page, nick), 500);
 
   expect(czas, `kreska nie doszła na miejsce: ${polozenia.slice(-5)}`).not.toBeNull();
   expect(czas!).toBeLessThan(500);
@@ -133,7 +152,7 @@ test("także z bardzo daleka skok trwa mniej niż pół sekundy", async ({ page 
   await karta.zapisz([dodaj(pionowa(x, y, 500))]);
   karta.wyslij(widok(x, y));
 
-  const { czas } = await klikajIMierz(page, nick, 500);
+  const { czas } = await klikajIMierz(page, doWidoku(page, nick), 500);
 
   expect(czas, "kreska z celu nie pojawiła się na miejscu").not.toBeNull();
   expect(czas!).toBeLessThan(500);
@@ -290,4 +309,170 @@ test("skok w trakcie rysowania nie przerywa ani nie psuje mojej kreski", async (
   // Po puszczeniu ten sam przycisk już przenosi.
   await doWidoku(page, nick).click();
   await expect.poll(() => farba(page), "kreska została daleko od nowego widoku").toBeNull();
+});
+
+type ZeZdjeciem = { zdjecie: Uint8ClampedArray };
+
+/** Zapamiętuje w stronie tablicę bez paneli. Kropki tła i kreska zdradzają przesunięcie i zmianę przybliżenia. */
+const zapamietajZdjecie = (page: Page) =>
+  policzPiksele(page, POLE, ({ data }) => void ((window as unknown as ZeZdjeciem).zdjecie = data));
+
+/**
+ * Liczba pikseli innych niż na zapamiętanym zdjęciu. Małe różnice jasności się nie liczą: obraz przesunięty z pamięci
+ * i narysowany od nowa różnią się na brzegach kropek o kilka stopni.
+ */
+const inneNizNaZdjeciu = (page: Page) =>
+  policzPiksele(page, POLE, ({ data }) => {
+    const { zdjecie } = window as unknown as ZeZdjeciem;
+    let ile = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if ([0, 1, 2].some((k) => Math.abs(data[i + k] - zdjecie[i + k]) > 16)) ile++;
+    }
+    return ile;
+  });
+
+const oczekujZdjecia = (page: Page, opis: string) => expect.poll(() => inneNizNaZdjeciu(page), opis).toBe(0);
+
+/** Odchodzi od początku tablicy na 125% i inne miejsce, z kreską w widoku, i robi zdjęcie tego, co widać. */
+async function odejdzNaBok(page: Page, karta: Karta) {
+  await karta.zapisz([dodaj(pionowa(0, 0, 600))]);
+  await oczekujKreskiW(page, 600);
+  await panelPrzyblizenia(page).getByRole("button", { name: "Przybliż" }).click();
+  await expect(napisPrzyblizenia(page)).toHaveText("125%");
+  await wybierz(page, "Łapka");
+  await przeciagnij(page, { x: 300, y: 600 }, { x: 437, y: 563 });
+  // Kursor i fokus poza tablicą i panelami, żeby nie zmieniały zdjęcia.
+  await page.mouse.move(640, 700);
+  await expect.poll(() => farba(page), "kreska w widoku przed skokiem").not.toBeNull();
+  await zapamietajZdjecie(page);
+}
+
+test("„Wróć” widać dopiero po skoku, a oddaje dokładnie poprzednie miejsce i przybliżenie", async ({ page }) => {
+  const { nick, karta } = await zGosciem(page);
+  await odejdzNaBok(page, karta);
+  karta.wyslij(widok(40_000, 30_000));
+  await expect(doWidoku(page, nick)).toBeVisible();
+  await expect(wroc(page), "przed skokiem").toHaveCount(0);
+  const przyblizanie = await ramka(panelPrzyblizenia(page));
+
+  await doWidoku(page, nick).click();
+
+  await expect(wroc(page)).toBeVisible();
+  await expect(wroc(page)).toHaveAttribute("title", "Wróć do miejsca sprzed skoku");
+  await expect(napisPrzyblizenia(page)).toHaveText("100%");
+  await expect.poll(() => farba(page), "u celu jest pusto").toBeNull();
+  expect(await ramka(panelPrzyblizenia(page)), "panel przybliżania nie przesuwa się").toEqual(przyblizanie);
+
+  // Po skoku można się rozejrzeć, a powrót nadal prowadzi w to samo miejsce.
+  await przeciagnij(page, { x: 600, y: 500 }, { x: 400, y: 300 });
+  await expect(wroc(page)).toBeVisible();
+  await wroc(page).click();
+
+  await expect(wroc(page)).toHaveCount(0);
+  await expect(napisPrzyblizenia(page)).toHaveText("125%");
+  await oczekujZdjecia(page, "widok jak przed skokiem");
+});
+
+test("po skokach do dwóch osób „Wróć” prowadzi do miejsca sprzed pierwszego", async ({ page }) => {
+  const pierwsza = await zGosciem(page);
+  const druga = await dolaczGoscia(page);
+  await odejdzNaBok(page, pierwsza.karta);
+  const [x1, x2] = [40_000, 80_000];
+  await pierwsza.karta.zapisz([dodaj(pionowa(x1, 0, 300)), dodaj(pionowa(x2, 0, 900))]);
+  pierwsza.karta.wyslij(widok(x1, 0));
+  druga.karta.wyslij(widok(x2, 0));
+
+  await doWidoku(page, pierwsza.nick).click();
+  await oczekujKreskiW(page, 300);
+  await doWidoku(page, druga.nick).click();
+  await oczekujKreskiW(page, 900);
+  await wroc(page).click();
+
+  await expect(wroc(page)).toHaveCount(0);
+  await expect(napisPrzyblizenia(page)).toHaveText("125%");
+  await oczekujZdjecia(page, "widok jak przed pierwszym skokiem");
+
+  // Po powrocie następny skok zapamiętuje już nowe miejsce.
+  await przeciagnij(page, { x: 600, y: 500 }, { x: 500, y: 450 });
+  await page.mouse.move(640, 700);
+  await expect.poll(() => inneNizNaZdjeciu(page), "widok przesunięty").toBeGreaterThan(0);
+  await zapamietajZdjecie(page);
+  await doWidoku(page, pierwsza.nick).click();
+  await oczekujKreskiW(page, 300);
+  await wroc(page).click();
+  await oczekujZdjecia(page, "widok jak przed skokiem po powrocie");
+});
+
+test("„Wróć” przenosi tak samo płynnie jak skok", async ({ page }) => {
+  const { nick, karta } = await zGosciem(page);
+  await karta.zapisz([dodaj(pionowa(0, 0, 900))]);
+  await oczekujKreskiW(page, 900);
+  karta.wyslij(widok(4000, 0));
+  await doWidoku(page, nick).click();
+  await oczekujKreskiW(page, 500);
+
+  const { czas, polozenia } = await klikajIMierz(page, wroc(page), 900);
+
+  expect(czas, `kreska nie wróciła na miejsce: ${polozenia.slice(-5)}`).not.toBeNull();
+  expect(czas!).toBeLessThan(500);
+  const posrednie = new Set(polozenia.filter((x) => x > 520 && x < 880));
+  expect(posrednie.size, `położenia po drodze: ${[...posrednie]}`).toBeGreaterThanOrEqual(3);
+});
+
+test("„Wróć” działa klawiaturą, a fokus przechodzi na panel przybliżania", async ({ page }) => {
+  const { nick, karta } = await zGosciem(page);
+  await karta.zapisz([dodaj(pionowa(0, 0, 900))]);
+  await oczekujKreskiW(page, 900);
+  karta.wyslij(widok(4000, 0));
+  await expect(doWidoku(page, nick)).toBeVisible();
+  const oddal = panelPrzyblizenia(page).getByRole("button", { name: "Oddal" });
+
+  for (const klawisz of ["Enter", "Space"]) {
+    await doWidoku(page, nick).focus();
+    await page.keyboard.press("Enter");
+    await oczekujKreskiW(page, 500);
+
+    await przejdzTabDo(page, wroc(page));
+    await page.keyboard.press("Tab");
+    await expect(oddal, "„Wróć” stoi tuż przed „Oddal”").toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(wroc(page)).toBeFocused();
+    await page.keyboard.press(klawisz);
+
+    await oczekujKreskiW(page, 900);
+    await expect(wroc(page)).toHaveCount(0);
+    await expect(panelPrzyblizenia(page)).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(oddal).toBeFocused();
+  }
+});
+
+// Telefon pionowo i poziomo, niskie okna wokół progu 640 px oraz komputer.
+const OKNA_Z_POWROTEM = [[320, 568], [390, 844], [600, 480], [640, 360], [667, 375], [1440, 900]];
+
+test("„Wróć” mieści się w oknie i nie nachodzi na panele, także na telefonie", async ({ page }) => {
+  const { nick, karta } = await zGosciem(page);
+  karta.wyslij(widok(4000, 0));
+  await doWidoku(page, nick).click();
+  const naglowekOsob = obecnosc(page).getByRole("button", { name: /^Osoby/ });
+
+  for (const [width, height] of OKNA_Z_POWROTEM) {
+    await page.setViewportSize({ width, height });
+    if ((await naglowekOsob.getAttribute("aria-expanded")) === "false") await naglowekOsob.click();
+    await expect(doWidoku(page, nick)).toBeVisible();
+    await otworzPanel(page);
+
+    const okno = `okno ${width}×${height}`;
+    oczekujWSrodku(await ramka(wroc(page)), { x: 0, y: 0, width, height }, `${okno}: „Wróć” w oknie`);
+    const inne = {
+      "pasek narzędzi": pasekNarzedzi(page),
+      "panel rysowania": panelRysowania(page),
+      "Osoby": obecnosc(page),
+      "panel przybliżania": panelPrzyblizenia(page),
+      "nagłówek": page.getByRole("heading", { name: "Tablica bez nazwy" }).locator(".."),
+      "przycisk „Zaproś”": page.getByRole("button", { name: "Zaproś", exact: true }),
+    };
+    await oczekujBrakuNachodzenia(wroc(page), inne, `${okno}: „Wróć”`);
+    await zamknijPanel(page);
+  }
 });
