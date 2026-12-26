@@ -17,7 +17,7 @@ const POMARANCZOWY = "rgb(247, 108, 0)";
 const CIEMNY_POMARANCZOWY = "rgb(222, 97, 0)";
 const TELEFONY_W_PIONIE = [[360, 740], [412, 839]];
 // Najciaśniejsze okna, w których siedem przycisków musi się jeszcze zmieścić.
-const CIASNE_OKNA = [[320, 568], [640, 360], [600, 480]];
+const CIASNE_OKNA = [[320, 568], [640, 360], [667, 375], [600, 480]];
 
 const narzedzie = (page: Page, nazwa: string) => pasek(page).getByRole("button", { name: nazwa, exact: true });
 
@@ -85,7 +85,7 @@ for (const [width, height] of [[844, 390], [620, 400], ...TELEFONY_W_PIONIE]) {
   });
 }
 
-test("przyciski narzędzi i przybliżania mają polskie nazwy i co najmniej 44×44 px i mieszczą się w oknie", async ({ page }) => {
+test("przyciski narzędzi i przybliżania mają polskie nazwy i co najmniej 44×44 px i mieszczą się w oknie, a pasek nic nie zasłania", async ({ page }) => {
   await otworzTablice(page);
   for (const [width, height] of [[820, 1180], [1440, 900], [844, 390], ...TELEFONY_W_PIONIE, ...CIASNE_OKNA]) {
     await page.setViewportSize({ width, height });
@@ -102,6 +102,7 @@ test("przyciski narzędzi i przybliżania mają polskie nazwy i co najmniej 44×
       expect(szerokosc, `${nazwa} w oknie ${width}×${height}: szerokość`).toBeGreaterThanOrEqual(44);
       expect(wysokosc, `${nazwa} w oknie ${width}×${height}: wysokość`).toBeGreaterThanOrEqual(44);
     }
+    await oczekujWolnegoPaska(page);
   }
 });
 

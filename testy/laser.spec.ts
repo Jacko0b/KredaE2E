@@ -21,15 +21,16 @@ import {
 import { dodaj, idElementow, Karta, type Kawalek, kreska, type Miejsce, zamykajKartyPoTestach } from "./karta";
 import { nowaOsoba, utworzTablice } from "./konta";
 import { policzPiksele } from "./piksele";
+import { mierzKlatki, oczekujPlynnosci } from "./plynnosc";
 import { SERWER, sprzatajPoTestach } from "./serwer";
-import { przeciagnij, przytrzymaj, type Punkt, wybierz } from "./tablica";
+import { otworzTablice, przeciagnij, przytrzymaj, type Punkt, wybierz } from "./tablica";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
 
-// Każde konto liczy celowo powolny skrót hasła.
+// Każde konto liczy celowo powolny skrót hasła. Nagrywanie śladu samo gubi klatki i psułoby pomiar płynności.
 test.describe.configure({ timeout: 90_000 });
-test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
+test.use({ actionTimeout: 15_000, navigationTimeout: 15_000, trace: "off" });
 
 const CZARNY: Kolor = [0, 0, 0];
 
@@ -256,6 +257,46 @@ test("animacja znikania stoi, gdy nie ma czego rysować, u mnie i u drugiej osob
     await page.clock.runFor(2000);
     expect(await klatkiPrzez(page, 2000), "klatki po zniknięciu śladu").toBe(0);
   }
+});
+
+/**
+ * Prowadzi mysz po elipsie przez podany czas: jedno okrążenie na sekundę i punkt co 8 ms. Zdarzenia powstają w stronie,
+ * bo test nie nadąża wysyłać ich tak gęsto jak mysz.
+ */
+async function zakreslajElipse(page: Page, ms: number) {
+  await page.evaluate(async (ms) => {
+    const cel = document.elementFromPoint(innerWidth / 2, innerHeight / 2)!;
+    const zdarzenie = (typ: string, czas: number, coalescedEvents: PointerEvent[] = []) =>
+      new PointerEvent(typ, {
+        pointerId: 1, // mysz: jedyny wskaźnik, który przeglądarka zna bez prawdziwego dotknięcia
+        pointerType: "mouse",
+        clientX: 960 + 250 * Math.cos((czas / 1000) * 2 * Math.PI),
+        clientY: 540 + 200 * Math.sin((czas / 1000) * 2 * Math.PI),
+        bubbles: true,
+        coalescedEvents,
+      });
+    cel.dispatchEvent(zdarzenie("pointerdown", 0));
+    const start = performance.now();
+    for (let czas = 0; czas < ms; ) {
+      await new Promise(requestAnimationFrame);
+      const posrednie: PointerEvent[] = [];
+      for (; czas < performance.now() - start; czas += 8) posrednie.push(zdarzenie("pointermove", czas));
+      if (posrednie.length > 0) cel.dispatchEvent(zdarzenie("pointermove", czas, posrednie));
+    }
+    cel.dispatchEvent(zdarzenie("pointerup", ms));
+  }, ms);
+}
+
+test("świecenie na dużym ekranie nie gubi klatek", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await otworzTablice(page);
+  await wybierzLaser(page);
+
+  await zakreslajElipse(page, 2000); // odtąd ślad ma pełną długość
+  const swiecenie = await mierzKlatki(page);
+  await zakreslajElipse(page, 3000);
+  await oczekujCzegos(page, { x: 1208, y: 540 }); // rdzeń, a nie białe światło
+  oczekujPlynnosci(await swiecenie.zakoncz());
 });
 
 // Protokół
