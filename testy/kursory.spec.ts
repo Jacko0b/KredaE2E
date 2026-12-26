@@ -284,17 +284,18 @@ test.describe("na ekranie dotykowym", () => {
     await krok("touchStart", palec(1, 560, 400));
     await oczekujMiejsc([{ x: 4000, y: 3000 }, { x: 3000, y: 4000 }], "jeden palec");
 
-    // Rozsuwanie nierównymi krokami przybliża do 200% i przesuwa tablicę.
+    // Rozsuwanie nierównymi krokami przybliża do 200% i przesuwa tablicę. Palce zostają na jednej poziomej linii, bo zajęta
+    // przeglądarka dostarcza czasem ich ruch osobno, a przechylona linia zmieniłaby na chwilę miejsce pod palcem.
     await krok("touchStart", palec(1, 560, 400), palec(2, 660, 400));
-    await krok("touchMove", palec(1, 530, 390), palec(2, 650, 390));
-    await krok("touchMove", palec(1, 500, 420), palec(2, 700, 420));
+    await krok("touchMove", palec(1, 530, 400), palec(2, 650, 400));
+    await krok("touchMove", palec(1, 500, 400), palec(2, 700, 400));
     await expect(napisPrzyblizenia(page)).toHaveText("200%");
     // Po podniesieniu pierwszego palca tablicę ciągnie drugi i to on wskazuje miejsce.
-    await krok("touchEnd", palec(1, 500, 420));
-    await krok("touchMove", palec(2, 770, 420));
-    await krok("touchMove", palec(2, 780, 450));
+    await krok("touchEnd", palec(1, 500, 400));
+    await krok("touchMove", palec(2, 770, 400));
+    await krok("touchMove", palec(2, 780, 430));
     await krok("touchEnd");
-    await krok("touchStart", palec(1, 780, 550));
+    await krok("touchStart", palec(1, 780, 530));
     await oczekujMiejsc(
       [{ x: 4000, y: 3000 }, { x: 3000, y: 4000 }, { x: 4000, y: 4000 }, { x: 4000, y: 4500 }],
       "dwa palce",
