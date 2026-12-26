@@ -106,14 +106,16 @@ for (const { width, height, widoczne } of OKNA) {
     await page.reload();
     await oczekujPolaczenia(page);
     await posrednik.czekajNaWstrzymane();
-    const obszarCzytnika = obecnosc(page).locator('[aria-live="polite"]');
-    await expect(obszarCzytnika, "obszar dla czytnika jest przed dopiskiem").toHaveCount(1);
+    // Panel ma też obszary z innymi komunikatami, a nazwy nie ma żaden.
+    const obszaryCzytnika = obecnosc(page).locator('[aria-live="polite"]');
+    const przedDopiskiem = await obszaryCzytnika.count();
 
     await page.clock.runFor(350);
     await expect(dopisek(page), "przed upływem 400 ms").toBeHidden();
     await page.clock.runFor(100);
     await expect(dopisek(page)).toBeVisible();
-    await expect(obszarCzytnika).toHaveText(DOPISEK);
+    await expect(obszaryCzytnika.filter({ hasText: DOPISEK })).toHaveText(DOPISEK);
+    await expect(obszaryCzytnika, "obszar dla czytnika był już przed dopiskiem").toHaveCount(przedDopiskiem);
     await expect(stan(page)).toHaveText("Połączono");
 
     await otworzPanel(page);

@@ -46,9 +46,14 @@ export async function wybierz(page: Page, nazwa: "Ołówek" | "Zakreślacz" | "G
   await dwieKlatki(page);
 }
 
-export async function dwieKlatki(page: Page) {
-  await page.evaluate(() => new Promise((dalej) => requestAnimationFrame(() => requestAnimationFrame(dalej))));
+/** Czeka, aż strona narysuje podaną liczbę klatek. */
+export async function przeczekajKlatki(page: Page, ile: number) {
+  await page.evaluate(async (ile) => {
+    for (let i = 0; i < ile; i++) await new Promise(requestAnimationFrame);
+  }, ile);
 }
+
+export const dwieKlatki = (page: Page) => przeczekajKlatki(page, 2);
 
 export const panelPrzyblizenia = (page: Page) => page.getByRole("group", { name: "Przybliżenie" });
 export const napisPrzyblizenia = (page: Page) => panelPrzyblizenia(page).getByText(/^\d+%$/);

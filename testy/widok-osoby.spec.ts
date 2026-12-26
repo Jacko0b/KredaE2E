@@ -6,8 +6,8 @@
  * Z projektu ekranu testy zakładają przycisk „Przejdź do widoku: nick” w wierszu osoby, przycisk „Wróć” i grupę
  * „Przybliżenie”, która po powrocie przyjmuje fokus, bez nowych data-testid.
  */
-import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { drogaKreski, oczekujKreskiW, pionowa, widok } from "./cudzy-widok";
 import {
   dolaczGoscia,
   obecnosc,
@@ -56,9 +56,6 @@ async function rozwinListe(page: Page) {
   if ((await naglowekOsob(page).getAttribute("aria-expanded")) === "false") await naglowekOsob(page).click();
 }
 
-/** Okno testu (1280×720) przy 100% w dziesiątych częściach jednostki, więc skok tam daje dokładnie 100% i ten róg. */
-const widok = (x: number, y: number, temu = 0) => ({ typ: "widok", x, y, szerokosc: 12800, wysokosc: 7200, temu });
-
 /** Wysyła widok i czeka, aż dostanie go inna karta: bez tego serwer mógłby obsłużyć dwa połączenia w innej kolejności. */
 async function popatrz(kto: Karta, inna: Karta, x: number, temu = 0) {
   const od = inna.odebrane.length;
@@ -66,63 +63,9 @@ async function popatrz(kto: Karta, inna: Karta, x: number, temu = 0) {
   await inna.czekaj("widok u innej karty", () => inna.odebrane.slice(od).find((w) => w.typ === "widok" && w.x === x));
 }
 
-/** Pionowa kreska, którą okno o rogu (x, y) widzi przy 100% na ekranie w x = `naEkranie`, od y = 250 do 450. */
-const pionowa = (x: number, y: number, naEkranie: number) => ({
-  id: randomUUID(),
-  rodzaj: "kreska",
-  x: x + naEkranie * 10,
-  y: y + 2500,
-  przesuniecia: Array.from({ length: 20 }, () => [0, 100, 500]),
-  kolor: "#000000",
-  grubosc: 40,
-  krycie: 100,
-});
-
-/** Czeka, aż w wierszu ekranu y = 300 lewy brzeg kreski będzie w x = `cel`. */
-async function oczekujKreskiW(page: Page, cel: number) {
-  const brzeg = async () => (await farba(page, { x: 100, y: 300, width: 900, height: 1 }))?.x0 ?? -100;
-  // Kreska ma 4 px, więc jej lewy brzeg leży 2 px przed środkiem.
-  await expect.poll(async () => Math.abs((await brzeg()) - cel), `kreska w x = ${cel}`).toBeLessThanOrEqual(4);
-}
-
-/**
- * Klika przycisk i w każdej klatce czyta z płócien, gdzie w wierszu y = 300 zaczyna się kreska. Zwraca kolejne położenia
- * i czas od kliknięcia do dojścia w okolice `cel` (null, gdy nie doszła). Mierzy w stronie, bez czasu samego testu.
- */
 async function klikajIMierz(page: Page, przycisk: Locator, cel: number) {
   await expect(przycisk).toBeVisible();
-  await page.evaluate((cel) => {
-    const kreska = () => {
-      const poczatki = [...document.querySelectorAll("canvas")].map((plotno) => {
-        const { data } = plotno.getContext("2d")!.getImageData(0, 300, plotno.width, 1);
-        for (let x = 0; x < plotno.width; x++) if (data[4 * x + 3] > 200 && data[4 * x] < 100) return x;
-        return Infinity;
-      });
-      return Math.min(...poczatki);
-    };
-    const okno = window as unknown as { skok: Promise<{ czas: number | null; polozenia: number[] }> };
-    okno.skok = new Promise((koniec) => {
-      addEventListener(
-        "click",
-        () => {
-          const start = performance.now();
-          const polozenia: number[] = [];
-          const klatka = () => {
-            const x = kreska();
-            const czas = performance.now() - start;
-            polozenia.push(x);
-            if (Math.abs(x - cel) <= 3) koniec({ czas, polozenia });
-            else if (czas > 3000) koniec({ czas: null, polozenia });
-            else requestAnimationFrame(klatka);
-          };
-          requestAnimationFrame(klatka);
-        },
-        { capture: true, once: true },
-      );
-    });
-  }, cel);
-  await przycisk.click();
-  return page.evaluate(() => (window as unknown as { skok: Promise<{ czas: number | null; polozenia: number[] }> }).skok);
+  return drogaKreski(page, cel, () => przycisk.click());
 }
 
 test("klik w osobę przenosi płynnie do jej widoku w mniej niż pół sekundy", async ({ page }) => {
