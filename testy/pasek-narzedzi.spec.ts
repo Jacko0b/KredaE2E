@@ -8,14 +8,16 @@ import { najedz, przejdzTabDo, tlo } from "./przyciski";
 import { otworzTablice, panelPrzyblizenia as przyblizanie, pasekNarzedzi as pasek } from "./tablica";
 import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
-const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Obraz", "Tekst"];
-const DZIALAJACE = ["Łapka", "Rysowanie", "Gumka"];
+const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Laser", "Obraz", "Tekst"];
+const DZIALAJACE = ["Łapka", "Rysowanie", "Gumka", "Laser"];
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
 const ZOLTY = "rgb(255, 204, 0)";
 const SZARY = "rgb(242, 242, 242)";
 const POMARANCZOWY = "rgb(247, 108, 0)";
 const CIEMNY_POMARANCZOWY = "rgb(222, 97, 0)";
 const TELEFONY_W_PIONIE = [[360, 740], [412, 839]];
+// Najciaśniejsze okna, w których siedem przycisków musi się jeszcze zmieścić.
+const CIASNE_OKNA = [[320, 568], [640, 360], [600, 480]];
 
 const narzedzie = (page: Page, nazwa: string) => pasek(page).getByRole("button", { name: nazwa, exact: true });
 
@@ -85,7 +87,7 @@ for (const [width, height] of [[844, 390], [620, 400], ...TELEFONY_W_PIONIE]) {
 
 test("przyciski narzędzi i przybliżania mają polskie nazwy i co najmniej 44×44 px i mieszczą się w oknie", async ({ page }) => {
   await otworzTablice(page);
-  for (const [width, height] of [[820, 1180], [1440, 900], [844, 390], ...TELEFONY_W_PIONIE]) {
+  for (const [width, height] of [[820, 1180], [1440, 900], [844, 390], ...TELEFONY_W_PIONIE, ...CIASNE_OKNA]) {
     await page.setViewportSize({ width, height });
     const przyciski = [
       ...NARZEDZIA.map((nazwa) => [nazwa, narzedzie(page, nazwa)] as const),
@@ -215,7 +217,7 @@ test("aktywne narzędzie zostaje żółte z obwódką pod myszą i w czasie naci
 test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest widoczny", async ({ page }) => {
   await otworzTablice(page);
   // „Rysowanie” jest aktywne od wejścia, więc wybieramy je na końcu, po innym narzędziu.
-  for (const nazwa of ["Łapka", "Gumka", "Rysowanie"]) {
+  for (const nazwa of ["Łapka", "Gumka", "Laser", "Rysowanie"]) {
     const przycisk = narzedzie(page, nazwa);
     await przejdzTabDo(page, przycisk);
     await expect(przycisk).not.toHaveCSS("outline-style", "none");
