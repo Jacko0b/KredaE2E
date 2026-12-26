@@ -3,12 +3,13 @@
  * serwer i kolor w punkcie ekranu.
  */
 import { type Browser, expect, type Page } from "@playwright/test";
-import { nowaTablica, zalogujPrzegladarke } from "./konta";
+import { nowaTablica, zalogujPrzegladarke, zapytajZeStrony } from "./konta";
 import { policzPiksele } from "./piksele";
 import { nowaPrzegladarka, SERWER } from "./serwer";
 import type { Punkt } from "./tablica";
 
 export type Kolor = [number, number, number];
+export const CZERWONY: Kolor = [255, 0, 0];
 
 export const pikselW = (page: Page, { x, y }: Punkt) =>
   policzPiksele(page, { x, y, width: 1, height: 1 }, ({ data }) => [...data.slice(0, 3)]);
@@ -52,25 +53,17 @@ export async function przygotujRozlaczenie(page: Page) {
   return () => rozlacz();
 }
 
-export function zapytaj(page: Page, metoda: string, adres: string, tresc?: object) {
-  return page.evaluate(
-    async ({ metoda, adres, tresc }) => {
-      const odp = await fetch(adres, {
-        method: metoda,
-        headers: tresc ? { "Content-Type": "application/json" } : {},
-        body: tresc ? JSON.stringify(tresc) : null,
-      });
-      if (!odp.ok) throw new Error(`${metoda} ${adres}: ${odp.status}`);
-      return odp.status === 204 ? null : odp.json();
-    },
-    { metoda, adres, tresc },
-  );
+/** Jak `zapytajZeStrony`, ale żądanie musi się udać. Zwraca odczytany JSON. */
+export async function zapytaj(page: Page, metoda: string, adres: string, tresc?: object) {
+  const odp = await zapytajZeStrony(page, metoda, adres, tresc && JSON.stringify(tresc));
+  if (!odp.ok) throw new Error(`${metoda} ${adres}: ${odp.status}`);
+  return odp.status === 204 ? null : JSON.parse(odp.tresc);
 }
 
 export type Miejsce = { adres?: string; dane?: string };
 
 /** Nowa przeglądarka z zalogowaną osobą. `przygotuj` może ją podsłuchać, zanim otworzy tablicę. */
-async function nowaOsoba(browser: Browser, { adres = SERWER, dane }: Miejsce = {}) {
+export async function osobaWPrzegladarce(browser: Browser, { adres = SERWER, dane }: Miejsce = {}) {
   const page = await nowaPrzegladarka(browser, { baseURL: adres });
   const nick = await zalogujPrzegladarke(page, adres, dane);
   return { page, nick };
@@ -78,7 +71,7 @@ async function nowaOsoba(browser: Browser, { adres = SERWER, dane }: Miejsce = {
 
 /** Właściciel stoi na nowej tablicy i ma zaproszenie dla pozostałych. */
 export async function wlasciciel(browser: Browser, miejsce: Miejsce = {}, przygotuj?: (page: Page) => Promise<unknown>) {
-  const osoba = await nowaOsoba(browser, miejsce);
+  const osoba = await osobaWPrzegladarce(browser, miejsce);
   await przygotuj?.(osoba.page);
   const id = (await nowaTablica(osoba.page)).split("/").pop()!;
   const { klucz } = await zapytaj(osoba.page, "POST", `/api/tablice/${id}/zaproszenia`, { osoby: 10 });
@@ -91,7 +84,7 @@ export async function zaproszona(
   miejsce: Miejsce = {},
   przygotuj?: (page: Page) => Promise<unknown>,
 ) {
-  const osoba = await nowaOsoba(browser, miejsce);
+  const osoba = await osobaWPrzegladarce(browser, miejsce);
   await przygotuj?.(osoba.page);
   await zapytaj(osoba.page, "POST", "/api/dolaczenie", { klucz });
   await osoba.page.goto(`/tablica/${id}`);

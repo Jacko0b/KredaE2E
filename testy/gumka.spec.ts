@@ -6,6 +6,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import {
+  CZERWONY,
   type Kolor,
   obecnosc,
   oczekujKoloru,
@@ -16,7 +17,19 @@ import {
   zaproszona,
 } from "./dwie-osoby";
 import { sprzatajPoTestach } from "./serwer";
-import { dokrecDo, dwieKlatki, otworzTablice, przeciagnij, przekroj, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
+import {
+  dokrecDo,
+  dwieKlatki,
+  naKresce,
+  narysuj,
+  otworzTablice,
+  przeciagnij,
+  przekroj,
+  przytrzymaj,
+  type Punkt,
+  wybierz,
+  wybierzWPanelu,
+} from "./tablica";
 
 sprzatajPoTestach();
 
@@ -25,10 +38,7 @@ test.describe.configure({ timeout: 90_000 });
 test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
 
 const CZARNY: Kolor = [0, 0, 0];
-const CZERWONY: Kolor = [255, 0, 0];
 
-const poziomo = (y: number): Punkt[] => [300, 500, 700].map((x) => ({ x, y }));
-const narysuj = (page: Page, y: number) => przeciagnij(page, { x: 250, y }, { x: 750, y });
 
 type Wiadomosc = { typ: string; zmiany?: { operacja: string }[] };
 
@@ -54,13 +64,6 @@ function podsluch() {
   };
 }
 
-/** Naciska w pierwszym punkcie i prowadzi przez następne. Przycisk zostaje wciśnięty. */
-async function przytrzymaj(page: Page, od: Punkt, ...przez: Punkt[]) {
-  await page.mouse.move(od.x, od.y);
-  await page.mouse.down();
-  for (const punkt of przez) await page.mouse.move(punkt.x, punkt.y, { steps: 20 });
-}
-
 test("jedno przeciągnięcie gumką usuwa całe kreski jedną zmianą, u innych po puszczeniu i na stałe", async ({
   browser,
 }) => {
@@ -75,10 +78,10 @@ test("jedno przeciągnięcie gumką usuwa całe kreski jedną zmianą, u innych 
   // Pionowa kreska przecina dwie usuwane, ale gumka jej nie dotyka.
   await wybierzWPanelu(ola.page, "Ołówek", "Czerwony");
   await przeciagnij(ola.page, { x: 650, y: 230 }, { x: 650, y: 380 });
-  const usuwane = [...poziomo(260), ...poziomo(330)];
+  const usuwane = [...naKresce(260), ...naKresce(330)];
   const pionowa = [230, 260, 330, 380].map((y) => ({ x: 650, y }));
   const czarnePozaPionowa = usuwane.filter(({ x }) => x !== 650);
-  await oczekujKoloru(kuba.page, CZARNY, [...czarnePozaPionowa, ...poziomo(450)]);
+  await oczekujKoloru(kuba.page, CZARNY, [...czarnePozaPionowa, ...naKresce(450)]);
   await oczekujKoloru(kuba.page, CZERWONY, pionowa);
 
   await wybierz(kuba.page, "Gumka");
@@ -92,19 +95,19 @@ test("jedno przeciągnięcie gumką usuwa całe kreski jedną zmianą, u innych 
   await kuba.page.mouse.up();
   for (const { page } of [ola, kuba]) {
     await oczekujPustki(page, czarnePozaPionowa);
-    await oczekujKoloru(page, CZARNY, poziomo(450));
+    await oczekujKoloru(page, CZARNY, naKresce(450));
     await oczekujKoloru(page, CZERWONY, pionowa);
   }
   expect(siec.wyslaneListy.map(({ zmiany }) => zmiany!.map((z) => z.operacja))).toEqual([["usun", "usun"]]);
 
   await kuba.page.mouse.click(400, 450); // samo kliknięcie też usuwa
-  for (const { page } of [ola, kuba]) await oczekujPustki(page, poziomo(450));
+  for (const { page } of [ola, kuba]) await oczekujPustki(page, naKresce(450));
   await expect.poll(() => siec.odebrane.filter((w) => w.typ === "potwierdzenie").length).toBe(2);
 
   for (const { page } of [ola, kuba]) {
     await page.reload();
     await oczekujKoloru(page, CZERWONY, pionowa); // rysunek już się wczytał
-    await oczekujPustki(page, [...czarnePozaPionowa, ...poziomo(450)]);
+    await oczekujPustki(page, [...czarnePozaPionowa, ...naKresce(450)]);
   }
 });
 
@@ -119,7 +122,7 @@ test("gdy dwie osoby usuwają tę samą kreskę, znika u obu razem z resztą, be
   await wybierz(ola.page, "Ołówek");
   await narysuj(ola.page, 260);
   await narysuj(ola.page, 330);
-  const obie = [...poziomo(260), ...poziomo(330)];
+  const obie = [...naKresce(260), ...naKresce(330)];
   await oczekujKoloru(kuba.page, CZARNY, obie);
 
   await wybierz(ola.page, "Gumka");
@@ -127,7 +130,7 @@ test("gdy dwie osoby usuwają tę samą kreskę, znika u obu razem z resztą, be
   await przytrzymaj(ola.page, { x: 400, y: 230 }, { x: 400, y: 290 });
   await przytrzymaj(kuba.page, { x: 400, y: 230 }, { x: 400, y: 360 });
   await oczekujPustki(kuba.page, obie);
-  await oczekujKoloru(ola.page, CZARNY, poziomo(330)); // Kuba jeszcze nie puścił
+  await oczekujKoloru(ola.page, CZARNY, naKresce(330)); // Kuba jeszcze nie puścił
 
   await ola.page.mouse.up();
   await expect

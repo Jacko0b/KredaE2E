@@ -105,7 +105,7 @@ async function sprawdzDalekiePrzesuwanie(
   przesun: (od: Punkt, doPunktu: Punkt) => Promise<void>,
   lapka = false,
 ) {
-  async function narysuj() {
+  async function narysujSprawdzonyZnak() {
     await wybierz(page, "Ołówek");
     const znak = await narysujZnak(page);
     if (lapka) await wybierz(page, "Łapka");
@@ -123,10 +123,10 @@ async function sprawdzDalekiePrzesuwanie(
     for (let i = 0; i < 5; i++) await przesun(doPunktu, od);
   }
 
-  const pierwszy = await narysuj();
+  const pierwszy = await narysujSprawdzonyZnak();
   await daleko();
   await oczekujPustegoPola(page);
-  const daleki = await narysuj();
+  const daleki = await narysujSprawdzonyZnak();
   await zPowrotem();
   await oczekujZnaku(page, pierwszy, 0, 0, "po powrocie");
   await daleko();

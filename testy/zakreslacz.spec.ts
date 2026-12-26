@@ -44,7 +44,7 @@ async function prowadz(page: Page, poczatek: Punkt, ...reszta: Punkt[]) {
   for (const { x, y } of reszta) await page.mouse.move(x, y, { steps: 10 });
 }
 
-async function narysuj(page: Page, ...punkty: [Punkt, ...Punkt[]]) {
+async function narysujPrzez(page: Page, ...punkty: [Punkt, ...Punkt[]]) {
   await prowadz(page, ...punkty);
   await page.mouse.up();
 }
@@ -126,9 +126,9 @@ test("kreska zakreślacza, która przecina samą siebie, ma wszędzie ten sam ko
 test("przez zakreślacz widać kreskę ołówka narysowaną pod nim", async ({ page }) => {
   await otworzTablice(page);
   await wybierzWPanelu(page, "Ołówek");
-  await narysuj(page, ...odcinek(310));
+  await narysujPrzez(page, ...odcinek(310));
   await wybierzWPanelu(page, "Zakreślacz");
-  await narysuj(page, { x: 500, y: 220 }, { x: 500, y: 400 });
+  await narysujPrzez(page, { x: 500, y: 220 }, { x: 500, y: 400 });
 
   const oczekujObu = async () => {
     await oczekujKoloru(page, CZARNY_POD_ZOLTYM, [{ x: 500, y: 310 }]);
@@ -145,11 +145,11 @@ test("zakreślacz i ołówek mają osobne szerokości i kolory", async ({ page }
   const grubosc = async (y: number) => (await przekroj(page, { x: 400, y }, 25)).grubosc;
 
   await ustawZakreslacz(page, 12);
-  await narysuj(page, ...odcinek(220));
+  await narysujPrzez(page, ...odcinek(220));
   await oczekujKreski(page, 220, ZOLTY, 12);
 
   await wybierzWPanelu(page, "Ołówek");
-  await narysuj(page, ...odcinek(310));
+  await narysujPrzez(page, ...odcinek(310));
   await oczekujKoloru(page, CZARNY, naWysokosci(310));
   expect(await grubosc(310), "ołówek po zmianie szerokości zakreślacza").toBeLessThan(5);
   await wybierzWPanelu(page, "Czerwony");
@@ -159,15 +159,15 @@ test("zakreślacz i ołówek mają osobne szerokości i kolory", async ({ page }
   await expect(suwakGrubosci(page, "zakreślacza")).toHaveValue("12");
   await expect(wPanelu(page, "Żółty")).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Escape");
-  await narysuj(page, ...odcinek(400));
+  await narysujPrzez(page, ...odcinek(400));
   await oczekujKreski(page, 400, ZOLTY, 12);
 
   await ustawZakreslacz(page, 32);
-  await narysuj(page, ...odcinek(490));
+  await narysujPrzez(page, ...odcinek(490));
   await oczekujKreski(page, 490, ZOLTY, 32);
 
   await wybierzWPanelu(page, "Ołówek");
-  await narysuj(page, ...odcinek(550));
+  await narysujPrzez(page, ...odcinek(550));
   await oczekujKoloru(page, [255, 0, 0], naWysokosci(550));
   expect(await grubosc(550), "ołówek po drugiej zmianie szerokości").toBeLessThan(5);
 });

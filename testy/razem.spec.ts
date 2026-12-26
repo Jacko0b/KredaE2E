@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
+  CZERWONY,
   type Kolor,
   obecnosc,
   oczekujKoloru,
@@ -32,7 +33,7 @@ import { Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO, HASLO, komenda, nowyNick } from "./konta";
 import { policzPiksele } from "./piksele";
 import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz } from "./serwer";
-import { przeciagnij, type Punkt, wybierz, wybierzWPanelu } from "./tablica";
+import { naKresce, narysuj, przeciagnij, wybierz, wybierzWPanelu } from "./tablica";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -43,14 +44,10 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
 
 const STRONA = join(KORZEN, "KredaE2E/.wyniki/kreda/strona");
 
-const CZERWONY: Kolor = [255, 0, 0];
 const NIEBIESKI: Kolor = [0, 0, 255];
 // Zakreślacz o kryciu 40% na białym. Kreska narysowana dwa razy byłaby wyraźnie ciemniejsza.
 const ZOLTY: Kolor = [255, 238, 153];
 
-/** Trzy punkty poziomej kreski na wysokości y. */
-const naKresce = (y: number): Punkt[] => [300, 500, 700].map((x) => ({ x, y }));
-const narysuj = (page: Page, y: number) => przeciagnij(page, { x: 250, y }, { x: 750, y });
 
 /**
  * Piksele środka tablicy, na którym rysują testy, bez paneli. Z przeglądarki idą jako tekst, znak na liczbę, bo tablica

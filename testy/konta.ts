@@ -1,6 +1,6 @@
 /**
  * Wspólne dla testów, które działają jako zalogowana osoba: zakładanie kont komendą, logowanie przez API
- * i w przeglądarce oraz tworzenie i otwieranie tablic.
+ * i w przeglądarce, żądania z wnętrza strony oraz tworzenie i otwieranie tablic.
  */
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -52,6 +52,18 @@ export async function nowaOsoba(adres: string, { dane = process.env.KREDA_DANE, 
   return { nick, cookie: await sesja(adres, nick, HASLO, origin) };
 }
 
+/** Żądanie z wnętrza strony, więc z ciasteczkiem zalogowanej w niej osoby i nagłówkiem Origin. `tresc` to JSON. */
+export function zapytajZeStrony(page: Page, metoda: string, adres: string, tresc: string | null = null) {
+  return page.evaluate(
+    async ({ metoda, adres, tresc }) => {
+      const naglowki: Record<string, string> = tresc === null ? {} : { "Content-Type": "application/json" };
+      const odp = await fetch(adres, { method: metoda, body: tresc, headers: naglowki });
+      return { ok: odp.ok, status: odp.status, tresc: await odp.text() };
+    },
+    { metoda, adres, tresc },
+  );
+}
+
 /**
  * Zakłada konto komendą i loguje przeglądarkę. Strona /zdrowie ma ten sam adres co aplikacja, ale jej nie
  * uruchamia, więc test sam decyduje, który ekran otworzy jako zalogowana osoba.
@@ -60,16 +72,8 @@ export async function zalogujPrzegladarke(page: Page, adres = SERWER, dane = pro
   const nick = nowyNick();
   komenda("konto", nick, HASLO, dane);
   await page.goto(`${adres}/zdrowie`);
-  const zalogowano = await page.evaluate(
-    async (dane) =>
-      (await fetch("/api/logowanie", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(dane),
-      })).ok,
-    { nick, haslo: HASLO },
-  );
-  expect(zalogowano, "logowanie w przeglądarce").toBe(true);
+  const { ok } = await zapytajZeStrony(page, "POST", "/api/logowanie", JSON.stringify({ nick, haslo: HASLO }));
+  expect(ok, "logowanie w przeglądarce").toBe(true);
   return nick;
 }
 
