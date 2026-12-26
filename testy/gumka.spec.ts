@@ -2,7 +2,7 @@
  * KRE-022: gumka usuwa całe elementy u wszystkich, a jedno przeciągnięcie to jedna zmiana: inni widzą ją dopiero po
  * puszczeniu. Obie przeglądarki mają to samo okno, więc przed przesunięciem widoku ten sam punkt ekranu to ten sam
  * punkt tablicy. Kursor gumki to plik /gumka-kursor.svg, a jego
- * ciemne kółko ma promień, w którym gumka usuwa. Nowych data-testid nie trzeba.
+ * ciemne kółko ma promień, w którym gumka usuwa, co mówi też komentarz w tym pliku. Nowych data-testid nie trzeba.
  */
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -254,3 +254,12 @@ for (const procent of [50, 100, 400] as const) {
     await expect.poll(grubosc, "kreska 1 px w kółku znika").toBe(0);
   });
 }
+
+// Promień jest zapisany w dwóch miejscach (kod gumki i obraz kursora), więc kto otworzy obraz, musi się o tym dowiedzieć.
+test("plik kursora gumki mówi w komentarzu, że jego kółko musi być równe promieniowi gumki", async ({ request }) => {
+  const plik = await (await request.get("/gumka-kursor.svg")).text();
+  const komentarze = (plik.match(/<!--[\s\S]*?-->/g) ?? []).join(" ");
+  expect(komentarze, "nazwa stałej z promieniem").toContain("PROMIEN");
+  expect(komentarze, "plik, w którym jest stała").toContain("gumka.ts");
+  expect(komentarze, "że obie wielkości mają być równe").toMatch(/równ/);
+});
