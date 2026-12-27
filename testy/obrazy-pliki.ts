@@ -26,18 +26,27 @@ function kawalekPng(typ: string, dane: Buffer): Buffer {
   return Buffer.concat([u32(dane.length), tresc, u32(crc32(tresc))]);
 }
 
-/**
- * PNG o podanych wymiarach. `dodatek` to własne kawałki przed obrazem. Dane obrazu są zawsze jednym wierszem, bo serwer
- * czyta tylko wymiary, a 50 megapikseli nie ma po co składać.
- */
-export function png(szerokosc = 3, wysokosc = 2, ...dodatek: Buffer[]): Buffer {
+function zlozPng(szerokosc: number, wysokosc: number, wiersze: Buffer, dodatek: Buffer[] = []): Buffer {
   return Buffer.concat([
     Buffer.from("89504e470d0a1a0a", "hex"),
     kawalekPng("IHDR", Buffer.concat([u32(szerokosc), u32(wysokosc), Buffer.from([8, 2, 0, 0, 0])])),
     ...dodatek,
-    kawalekPng("IDAT", deflateSync(Buffer.alloc(1 + Math.min(szerokosc, 100) * 3))),
+    kawalekPng("IDAT", deflateSync(wiersze)),
     kawalekPng("IEND", Buffer.alloc(0)),
   ]);
+}
+
+/**
+ * PNG o podanych wymiarach. `dodatek` to własne kawałki przed obrazem. Dane obrazu są zawsze jednym wierszem, bo serwer
+ * czyta tylko wymiary, a 50 megapikseli nie ma po co składać.
+ */
+export const png = (szerokosc = 3, wysokosc = 2, ...dodatek: Buffer[]) =>
+  zlozPng(szerokosc, wysokosc, Buffer.alloc(1 + Math.min(szerokosc, 100) * 3), dodatek);
+
+/** PNG w jednym kolorze z wszystkimi wierszami, więc przeglądarka potrafi go pokazać. */
+export function kolorowyPng(szerokosc: number, wysokosc: number, kolor: readonly [number, number, number]): Buffer {
+  const wiersz = Buffer.concat([Buffer.from([0]), Buffer.alloc(szerokosc * 3, Buffer.from(kolor))]); // 0: bez filtra
+  return zlozPng(szerokosc, wysokosc, Buffer.alloc(wiersz.length * wysokosc, wiersz));
 }
 
 /** PNG o dokładnie takiej liczbie bajtów, za każdym razem inny. */
