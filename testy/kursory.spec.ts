@@ -33,6 +33,7 @@ import {
   wybierzWPanelu,
 } from "./tablica";
 import { liczZatwierdzenia } from "./zatwierdzenia";
+import { zatrzymajZegar } from "./zegar";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -76,11 +77,6 @@ async function dwoje(browser: Browser, przygotuj?: (page: Page) => Promise<unkno
     await expect(obecnosc(page).getByRole("listitem")).toHaveCount(2);
   }
   return { ola, kuba };
-}
-
-/** Od tej chwili czas na stronie płynie tylko przez `page.clock.runFor`, więc kursor sam nie zniknie w połowie sprawdzania. */
-async function zatrzymajZegar(page: Page) {
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
 }
 
 test("druga osoba widzi mój kursor z nickiem w moim kolorze, we właściwym miejscu tablicy także po przesunięciu i przybliżeniu", async ({

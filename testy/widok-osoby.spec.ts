@@ -69,6 +69,7 @@ async function klikajIMierz(page: Page, przycisk: Locator, cel: number) {
 }
 
 test("klik w osobę przenosi płynnie do jej widoku w mniej niż pół sekundy", async ({ page }) => {
+  await page.clock.install();
   const { nick, karta } = await zGosciem(page);
   await karta.zapisz([dodaj(pionowa(0, 0, 900))]);
   await oczekujKreskiW(page, 900);
@@ -85,6 +86,7 @@ test("klik w osobę przenosi płynnie do jej widoku w mniej niż pół sekundy",
 });
 
 test("także z bardzo daleka skok trwa mniej niż pół sekundy", async ({ page }) => {
+  await page.clock.install();
   const { nick, karta } = await zGosciem(page);
   const [x, y] = [30_000_000, 20_000_000];
   await karta.zapisz([dodaj(pionowa(x, y, 500))]);
@@ -344,6 +346,7 @@ test("po skokach do dwóch osób „Wróć” prowadzi do miejsca sprzed pierwsz
 });
 
 test("„Wróć” przenosi tak samo płynnie jak skok", async ({ page }) => {
+  await page.clock.install();
   const { nick, karta } = await zGosciem(page);
   await karta.zapisz([dodaj(pionowa(0, 0, 900))]);
   await oczekujKreskiW(page, 900);

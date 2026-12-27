@@ -59,6 +59,7 @@ async function zacznijPodazac(page: Page) {
 }
 
 test("po włączeniu mój widok płynnie idzie za przesuwaniem i przybliżaniem osoby", async ({ page }) => {
+  await page.clock.install();
   const { karta } = await zacznijPodazac(page);
 
   const { czas, polozenia } = await drogaKreski(page, 700, () => karta.wyslij(widok(2000, 0)));
