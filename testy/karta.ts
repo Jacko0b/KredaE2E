@@ -30,6 +30,7 @@ type Wiadomosc = {
   odNowa?: boolean;
   dalej?: boolean;
   powod?: string;
+  zaDuza?: boolean;
   nazwa?: string;
   przesuniecia?: number[][];
   elementy?: Element[] | null;

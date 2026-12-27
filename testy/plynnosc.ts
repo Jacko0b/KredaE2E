@@ -92,7 +92,7 @@ export function oczekujPlynnosci({ odstepy, kod }: Pomiar) {
  * Rysuje krótkie fale po 40 ruchów, co drugą penem: tyle, że narysowanie wszystkich od nowa trwa dużo dłużej niż klatka.
  * Zdarzenia powstają w stronie, bo wysłanie tylu z testu trwałoby minuty. To tylko tło pomiaru, a nie to, co mierzymy.
  */
-async function narysujFale(page: Page, poczatki: Punkt[]) {
+export async function narysujFale(page: Page, poczatki: Punkt[]) {
   await page.evaluate((poczatki) => {
     const { width, height } = document.documentElement.getBoundingClientRect();
     const cel = document.elementFromPoint(width / 2, height / 2)!;
