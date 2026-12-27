@@ -10,6 +10,8 @@ import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
 const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Kształty", "Gumka", "Laser", "Obraz", "Tekst"];
 const DZIALAJACE = ["Zaznaczanie", "Łapka", "Rysowanie", "Kształty", "Gumka", "Laser"];
+/** „Obraz” otwiera wybór pliku, więc nie jest narzędziem do włączenia: nie ma aria-pressed. */
+const DO_NACISNIECIA = [...DZIALAJACE, "Obraz"];
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
 const ZOLTY = "rgb(255, 204, 0)";
 const SZARY = "rgb(242, 242, 242)";
@@ -168,7 +170,9 @@ test("tylko aktywne narzędzie ma żółte tło i aria-pressed", async ({ page }
   await otworzTablice(page);
 
   async function oczekujAktywnego(aktywne: string) {
-    for (const nazwa of NARZEDZIA) {
+    await expect(narzedzie(page, "Obraz")).not.toHaveAttribute("aria-pressed");
+    await expect(narzedzie(page, "Obraz")).not.toHaveCSS("background-color", ZOLTY);
+    for (const nazwa of NARZEDZIA.filter((n) => n !== "Obraz")) {
       const przycisk = narzedzie(page, nazwa);
       await expect(przycisk, nazwa).toHaveAttribute("aria-pressed", String(nazwa === aktywne));
       if (nazwa === aktywne) await expect(przycisk, nazwa).toHaveCSS("background-color", ZOLTY);
@@ -238,8 +242,8 @@ test("Tab zatrzymuje się na niedostępnych „Cofnij” i „Ponów”, a pomij
     await page.keyboard.press("Tab");
     odwiedzone.add(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""));
   }
-  expect([...odwiedzone]).toEqual(expect.arrayContaining(["Cofnij", "Ponów", ...DZIALAJACE]));
-  for (const nazwa of NARZEDZIA.filter((n) => !DZIALAJACE.includes(n))) {
+  expect([...odwiedzone]).toEqual(expect.arrayContaining(["Cofnij", "Ponów", ...DO_NACISNIECIA]));
+  for (const nazwa of NARZEDZIA.filter((n) => !DO_NACISNIECIA.includes(n))) {
     expect([...odwiedzone], "Tab pomija narzędzie, którego jeszcze nie ma").not.toContain(nazwa);
     await expect(narzedzie(page, nazwa)).toBeDisabled();
   }
