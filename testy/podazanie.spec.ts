@@ -1,5 +1,5 @@
 /**
- * KRE-091: podążanie za widokiem osoby. Tam, gdzie widok drugiej osoby ma być z góry znany, gra ją samo połączenie
+ * KRE-091: podążanie za widokiem osoby. KRE-115: w małym oknie włączenie podążania zwija listę osób. Tam, gdzie widok drugiej osoby ma być z góry znany, gra ją samo połączenie
  * WebSocket, a dwie przeglądarki tam, gdzie obie mają podążać.
  *
  * Z projektu ekranu testy zakładają przełącznik „Podążaj za: nick” (aria-pressed) w wierszu osoby, przycisk
@@ -10,7 +10,16 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, type Page, test } from "@playwright/test";
 import { drogaKreski, oczekujKreskiW, pionowa, widok } from "./cudzy-widok";
-import { bezKursorow, obecnosc, oczekujPolaczenia, wlasciciel, zaproszona, zGosciem } from "./dwie-osoby";
+import {
+  bezKursorow,
+  naglowekOsob,
+  obecnosc,
+  oczekujPolaczenia,
+  rozwinListe,
+  wlasciciel,
+  zaproszona,
+  zGosciem,
+} from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
 import { HASLO, komenda, nowyNick, sesja, status, utworzTablice } from "./konta";
 import { farba, type Wycinek } from "./piksele";
@@ -86,7 +95,7 @@ async function oczekujZeNieIde(page: Page, karta: Karta, mojaKreska: number) {
 
 test("moje przesunięcie od razu kończy podążanie, a panel to pokazuje", async ({ page }) => {
   const { nick, karta } = await zacznijPodazac(page);
-  const naglowek = obecnosc(page).getByRole("button", { name: /^Osoby/ });
+  const naglowek = naglowekOsob(page);
   const zakoncz = obecnosc(page).getByRole("button", { name: "Zakończ podążanie", exact: true });
 
   // Przy zwiniętej liście o podążaniu mówi osobna karta.
@@ -197,6 +206,56 @@ test("podążająca karta mówi, za kim idzie, a ruch cudzego widoku nie jest je
   expect(echa[1].temu, JSON.stringify(echa)).toBeGreaterThan(echa[0].temu);
   expect(echa[2].temu, JSON.stringify(echa)).toBeGreaterThan(echa[1].temu);
   expect(kursory(), "kursor idzie tylko po ruchu myszy, bo przedłuża sesję").toBe(poRuchuMyszy);
+});
+
+test.describe("lista osób po włączeniu podążania", () => {
+  test.use({ hasTouch: true });
+
+  const zakoncz = (page: Page) => obecnosc(page).getByRole("button", { name: "Zakończ podążanie", exact: true });
+
+  /** Otwiera tablicę w oknie podanej wielkości z drugą osobą, za którą można już podążać, i rozwija listę. */
+  async function zListaWOknie(page: Page, width: number, height: number) {
+    await page.setViewportSize({ width, height });
+    const { nick, karta } = await zGosciem(page);
+    karta.wyslij(widok(4000, 0));
+    await rozwinListe(page);
+    await expect(podazaj(page, nick)).toBeVisible();
+    return nick;
+  }
+
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    test(`${width}×${height}: oko zwija listę i pokazuje kartę, a aktywne oko kończy bez zwijania`, async ({ page }) => {
+      const nick = await zListaWOknie(page, width, height);
+
+      await podazaj(page, nick).tap();
+
+      await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "false");
+      await expect(naglowekOsob(page)).toBeFocused();
+      // Nick z listy jest już schowany, więc widoczny może być tylko ten z karty.
+      await expect(obecnosc(page).getByText(nick, { exact: true }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
+      await expect(zakoncz(page)).toBeInViewport({ ratio: 1 });
+
+      await rozwinListe(page);
+      await oczekujStanu(page, nick, true);
+      await podazaj(page, nick).tap();
+
+      await oczekujStanu(page, nick, false);
+      await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "true");
+      await expect(zakoncz(page)).toHaveCount(0);
+    });
+  }
+
+  for (const [width, height] of [[820, 1180], [1440, 900]]) {
+    test(`${width}×${height}: po kliknięciu oka lista zostaje rozwinięta`, async ({ page }) => {
+      const nick = await zListaWOknie(page, width, height);
+
+      await podazaj(page, nick).click();
+
+      await oczekujStanu(page, nick, true);
+      await expect(naglowekOsob(page)).toHaveAttribute("aria-expanded", "true");
+      await expect(zakoncz(page)).toHaveCount(0);
+    });
+  }
 });
 
 const DWA_TYGODNIE = 14 * 24 * 3600;
