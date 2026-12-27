@@ -266,13 +266,10 @@ const CIEMNY: Kolor = [34, 34, 34]; // pierścień wybranego koloru
 const oczekujOkna = (page: Page, otwarte: boolean, kiedy: string) =>
   expect.poll(() => wlasnyKolor(page).evaluate((e) => e.matches(":open")), { message: kiedy }).toBe(otwarte);
 
-/**
- * Kliknięcie w tło panelu, nad jego przyciskami, zamyka samo okno wyboru, a panel zostaje. Escape się tu nie nadaje:
- * pole jest `:open`, zanim okno się wczyta, a Chromium gubi klawisz naciśnięty w tym czasie.
- */
+/** Escape zamyka samo okno wyboru, a panel zostaje. */
 async function zamknijOkno(page: Page) {
-  await panelRysowania(page).click({ position: { x: 150, y: 3 } });
-  await oczekujOkna(page, false, "po kliknięciu w tło panelu");
+  await page.keyboard.press("Escape");
+  await oczekujOkna(page, false, "po Escape");
   await expect(panelRysowania(page)).toBeVisible();
 }
 
