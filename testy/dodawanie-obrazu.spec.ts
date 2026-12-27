@@ -47,9 +47,12 @@ async function wybierzPlik(page: Page, wybrany: ReturnType<typeof plik>, nacisni
   await okno.setFiles(wybrany);
 }
 
-/** Prostokąt wokół pikseli w danym kolorze i ich liczba, albo `null`, gdy takich nie ma. Domyślnie bez pasków i paneli. */
-function obszarKoloru(page: Page, kolor: Kolor, wycinek: Wycinek = POLE) {
-  return policzPiksele(
+/**
+ * Prostokąt wokół pikseli w danym kolorze, we współrzędnych okna, i ich liczba, albo `null`, gdy takich nie ma. Domyślnie
+ * bez pasków i paneli.
+ */
+async function obszarKoloru(page: Page, kolor: Kolor, wycinek: Wycinek = POLE) {
+  const wWycinku = await policzPiksele(
     page,
     wycinek,
     ({ width, data }, kolor) => {
@@ -68,6 +71,10 @@ function obszarKoloru(page: Page, kolor: Kolor, wycinek: Wycinek = POLE) {
     },
     kolor,
   );
+  if (!wWycinku) return null;
+  const { x, y } = wycinek;
+  const { x0, y0, x1, y1, ile } = wWycinku;
+  return { x0: x + x0, y0: y + y0, x1: x + x1, y1: y + y1, ile };
 }
 
 async function oczekujProstokata(page: Page, kolor: Kolor, { x0, y0, x1, y1 }: Prostokat, opis: string, wycinek?: Wycinek) {
