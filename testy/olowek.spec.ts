@@ -204,6 +204,8 @@ test("bardzo długa kreska bez przerwy zapisuje się w całości", async ({ brow
   const kuba = await zaproszona(browser, ola);
   await wybierz(kuba.page, "Ołówek");
   await wybierz(ola.page, "Ołówek");
+  // W węższym oknie lista osób zasłania koniec kreski.
+  for (const { page } of [ola, kuba]) await page.setViewportSize({ width: 1440, height: 720 });
   await narysujDlugaKreske(ola.page);
 
   const oczekujCalej = async (page: Page) => {
