@@ -10,10 +10,12 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { drogaKreski, oczekujKreskiW, pionowa, widok } from "./cudzy-widok";
 import {
   dolaczGoscia,
+  naglowekOsob,
   obecnosc,
   oczekujKoloru,
   oczekujPolaczenia,
   przygotujRozlaczenie,
+  rozwinListe,
   stan,
   wlasciciel,
   zaproszona,
@@ -48,13 +50,6 @@ const doWidoku = (page: Page, nick: string) =>
   obecnosc(page).getByRole("button", { name: `Przejdź do widoku: ${nick}`, exact: true });
 
 const wroc = (page: Page) => page.getByRole("button", { name: "Wróć", exact: true });
-
-const naglowekOsob = (page: Page) => obecnosc(page).getByRole("button", { name: /^Osoby/ });
-
-/** W małym oknie lista startuje zwinięta i zwija się po każdym skoku. */
-async function rozwinListe(page: Page) {
-  if ((await naglowekOsob(page).getAttribute("aria-expanded")) === "false") await naglowekOsob(page).click();
-}
 
 /** Wysyła widok i czeka, aż dostanie go inna karta: bez tego serwer mógłby obsłużyć dwa połączenia w innej kolejności. */
 async function popatrz(kto: Karta, inna: Karta, x: number, temu = 0) {
