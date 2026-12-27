@@ -2,6 +2,8 @@
  * KRE-015, KRE-049: wspólne rysowanie w kilku przeglądarkach, sprawdzane po pikselach: na żywo, także palcem, po
  * odświeżeniu i restarcie serwera oraz po usunięciu osoby z tablicy. Wszystkie przeglądarki mają to samo okno i widok,
  * więc ten sam punkt ekranu to ten sam punkt tablicy.
+ *
+ * KRE-079: po „Wyloguj” w drugiej karcie ramka na ekranie logowania mówi „Wylogowano.” zamiast „Sesja wygasła.”.
  */
 import { join } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
@@ -21,6 +23,8 @@ import {
   ZOLTY,
 } from "./dwie-osoby";
 import { zamykajKartyPoTestach } from "./karta";
+import { HASLO, komenda } from "./konta";
+import { niezapisanaKreskaOli, zalogujWFormularzu } from "./niezapisana-kreska";
 import { farba, policzPiksele } from "./piksele";
 import { katalogTymczasowy, sprzatajPoTestach, STRONA, uruchom, zakoncz } from "./serwer";
 import { dotyk, dwieKlatki, naKresce, narysuj, przeciagnij, wybierz, wybierzWPanelu } from "./tablica";
@@ -143,6 +147,70 @@ test("po odświeżeniu, po restarcie serwera i u osoby, która wchodzi później
 
   const pozniej = await zaproszona(browser, ola, miejsce);
   await oczekujTegoSamego(pozniej.page, wzor);
+});
+
+test.describe("wylogowanie w drugiej karcie", () => {
+  async function wylogujWDrugiejKarcie(page: Page) {
+    const drugaKarta = await page.context().newPage();
+    await drugaKarta.goto("/");
+    await drugaKarta.getByRole("button", { name: "Wyloguj" }).click();
+    await expect(drugaKarta.getByRole("button", { name: "Zaloguj się" })).toBeVisible();
+  }
+
+  /** Zapamiętuje, czy napis był na stronie choć przez chwilę, bo czytnik ekranu przeczytałby także taki. */
+  async function sledzNapis(page: Page, napis: string) {
+    const byl = await page.evaluateHandle((napis) => {
+      const wynik = { byl: false };
+      new MutationObserver(() => {
+        wynik.byl ||= !!document.body.textContent?.includes(napis);
+      }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      return wynik;
+    }, napis);
+    return () => byl.evaluate((wynik) => wynik.byl);
+  }
+
+  test("tablica mówi o wylogowaniu, a sesja, która po ponownym zalogowaniu kończy się sama, o wygaśnięciu", async ({
+    browser,
+  }) => {
+    const ola = await wlasciciel(browser);
+    await oczekujPolaczenia(ola.page);
+    const adres = ola.page.url();
+    const bylaWygasla = await sledzNapis(ola.page, "Sesja wygasła");
+
+    await wylogujWDrugiejKarcie(ola.page);
+
+    await expect(ola.page.getByRole("button", { name: "Zaloguj się" })).toBeVisible({ timeout: 30_000 });
+    await expect(ola.page.getByRole("status")).toHaveText("Wylogowano. Zaloguj się ponownie.");
+    expect(await bylaWygasla(), "„Sesja wygasła” choć przez chwilę").toBe(false);
+
+    await zalogujWFormularzu(ola.page, ola.nick);
+    await oczekujPolaczenia(ola.page);
+    await expect(ola.page).toHaveURL(adres);
+
+    komenda("haslo", ola.nick, HASLO); // zmiana hasła kończy wszystkie sesje
+    await expect(ola.page.getByRole("status")).toHaveText("Sesja wygasła. Zaloguj się ponownie.", { timeout: 30_000 });
+  });
+
+  test("niewysłana kreska czeka po wylogowaniu na autora i zapisuje się raz", async ({ browser }) => {
+    const { ola, siec } = await niezapisanaKreskaOli(browser);
+
+    await wylogujWDrugiejKarcie(ola.page);
+    await siec.przywroc();
+
+    await expect(ola.page.getByRole("button", { name: "Zaloguj się" })).toBeVisible({ timeout: 30_000 });
+    const ramka = ola.page.getByRole("status");
+    await expect(ramka).toContainText("Wylogowano. Masz niewysłane zmiany.");
+    await expect(ramka).toContainText(`Zaloguj się jako ${ola.nick}, a wyślą się same.`);
+    await expect(ola.page.getByLabel("Nick")).toHaveValue(ola.nick);
+    await expect(ola.page.getByLabel("Hasło")).toBeFocused();
+    expect(siec.wyslaneListy).toEqual([]);
+
+    await zalogujWFormularzu(ola.page, ola.nick);
+
+    await oczekujPolaczenia(ola.page);
+    await oczekujKoloru(ola.page, CZERWONY, naKresce(260));
+    await expect.poll(() => kreskiNaSerwerze(ola.page, ola.id)).toHaveLength(1);
+  });
 });
 
 test("osoba usunięta z tablicy widzi komunikat i nie dostaje nowych zmian", async ({ browser }) => {
