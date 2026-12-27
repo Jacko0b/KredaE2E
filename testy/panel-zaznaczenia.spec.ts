@@ -17,7 +17,7 @@ import {
 } from "./dwie-osoby";
 import { zamykajKartyPoTestach } from "./karta";
 import type { Wycinek } from "./piksele";
-import { oczekujBezRamki, oczekujRamkiKreski, ramkaZaznaczenia } from "./ramka-zaznaczenia";
+import { oczekujBezRamki, oczekujRamki, oczekujRamkiKreski } from "./ramka-zaznaczenia";
 import { sprzatajPoTestach } from "./serwer";
 import {
   dotyk,
@@ -92,18 +92,6 @@ test.describe("telefon 390×844 z dotykiem", () => {
     await expect(panelRysowania(page)).toBeHidden();
   }
 
-  /** Ramka otacza linie od `od` do `doPunktu` z zapasem kilku pikseli. */
-  async function oczekujRamkiNaTelefonie(page: Page, od: Punkt, doPunktu: Punkt) {
-    await expect
-      .poll(async () => {
-        const r = await ramkaZaznaczenia(page, POLE_TELEFONU);
-        if (!r) return "nie ma ramki";
-        const odstepy = [od.x - r.x0, od.y - r.y0, r.x1 - doPunktu.x, r.y1 - doPunktu.y];
-        return odstepy.every((o) => o >= 5 && o <= 12) ? "otacza" : `odstępy ramki: ${odstepy.join(", ")}`;
-      })
-      .toBe("otacza");
-  }
-
   test("„Powiel” daje zaznaczone kopie obok, „Usuń” usuwa je u obu osób, a jedno „Cofnij” oddaje obie", async ({
     browser,
   }) => {
@@ -118,10 +106,10 @@ test.describe("telefon 390×844 z dotykiem", () => {
     await zaznaczanie(ola).tap();
     await expect(panel(ola), "nic nie jest zaznaczone").toBeHidden();
     await palcem(ola, { x: 60, y: 260 }, { x: 200, y: 340 }, { x: 320, y: 430 });
-    await oczekujRamkiNaTelefonie(ola, { x: 100, y: 300 }, { x: 250, y: 380 });
+    await oczekujRamki(ola, { x: 100, y: 300 }, { x: 250, y: 380 }, POLE_TELEFONU);
 
     await powiel(ola).tap();
-    await oczekujRamkiNaTelefonie(ola, { x: 124, y: 324 }, { x: 274, y: 404 });
+    await oczekujRamki(ola, { x: 124, y: 324 }, { x: 274, y: 404 }, POLE_TELEFONU);
     for (const page of [ola, kuba]) await oczekujKoloru(page, CZARNY, [...oryginaly, ...kopie]);
 
     await usun(ola).tap();
