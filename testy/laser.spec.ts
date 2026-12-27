@@ -18,11 +18,11 @@ import {
   wlasciciel,
   zaproszona,
 } from "./dwie-osoby";
-import { dodaj, idElementow, Karta, type Kawalek, kreska, type Miejsce, zamykajKartyPoTestach } from "./karta";
-import { nowaOsoba, utworzTablice } from "./konta";
+import { dodaj, idElementow, Karta, type Kawalek, kreska, zamykajKartyPoTestach } from "./karta";
+import { tablicaZOsobami } from "./konta";
 import { policzPiksele } from "./piksele";
 import { mierzKlatki, oczekujPlynnosci } from "./plynnosc";
-import { SERWER, sprzatajPoTestach } from "./serwer";
+import { sprzatajPoTestach } from "./serwer";
 import { otworzTablice, przeciagnij, przytrzymaj, type Punkt, wybierz } from "./tablica";
 import { zatrzymajZegar } from "./zegar";
 
@@ -299,28 +299,8 @@ test("świecenie na dużym ekranie nie gubi klatek", async ({ page }) => {
 
 // Protokół
 
-type Osoba = { nick: string; cookie: string };
-
 const TU: Kawalek = { x: 0, y: 0 };
 const DALEKO: Kawalek = { x: 50, y: -50 };
-
-async function tablicaZOsobami(ile: number) {
-  const osoby = await Promise.all(Array.from({ length: ile }, () => nowaOsoba(SERWER)));
-  const [pierwsza, ...goscie] = osoby;
-  const miejsce: Miejsce = { adres: SERWER, tablica: await utworzTablice(SERWER, pierwsza.cookie) };
-  const zapytaj = async (sciezka: string, osoba: Osoba, tresc: object) => {
-    const odp = await fetch(`${SERWER}${sciezka}`, {
-      method: "POST",
-      headers: { Origin: SERWER, Cookie: osoba.cookie, "Content-Type": "application/json" },
-      body: JSON.stringify(tresc),
-    });
-    expect(odp.ok, `${sciezka}: ${odp.status}`).toBe(true);
-    return odp.json();
-  };
-  const { klucz } = await zapytaj(`/api/tablice/${miejsce.tablica}/zaproszenia`, pierwsza, { osoby: goscie.length });
-  for (const gosc of goscie) await zapytaj("/api/dolaczenie", gosc, { klucz });
-  return { miejsce, osoby };
-}
 
 function laser({ x, y }: Kawalek) {
   return { typ: "laser", x: x * 10240 + 1000, y: y * 10240 + 1000, przesuniecia: [[10, 0], [-5, 7]] };

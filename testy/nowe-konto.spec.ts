@@ -3,7 +3,7 @@
  * Odmowy pochodzą z prawdziwego serwera. Odrzucone dane nie zajmują miejsca, więc jedno zaproszenie wystarcza na test.
  */
 import { expect, type Page, test } from "@playwright/test";
-import { HASLO, nowaOsoba, nowyNick, utworzTablice } from "./konta";
+import { HASLO, nowaOsoba, nowyNick, utworzTablice, zapytajSerwer } from "./konta";
 import { SERWER } from "./serwer";
 import { ramka } from "./uklad";
 
@@ -23,15 +23,9 @@ const haslo = (page: Page) => page.getByLabel("Hasło", { exact: true });
 const zaloz = (page: Page) => page.getByRole("button", { name: "Załóż konto i dołącz" });
 
 async function otworzZaproszenie(page: Page) {
-  const { cookie } = await nowaOsoba(SERWER);
-  const tablica = await utworzTablice(SERWER, cookie);
-  const odp = await fetch(`${SERWER}/api/tablice/${tablica}/zaproszenia`, {
-    method: "POST",
-    headers: { Origin: SERWER, Cookie: cookie, "Content-Type": "application/json" },
-    body: JSON.stringify({ osoby: 1 }),
-  });
-  expect(odp.status, "nowe zaproszenie").toBe(200);
-  const { klucz } = (await odp.json()) as { klucz: string };
+  const wlasciciel = await nowaOsoba(SERWER);
+  const tablica = await utworzTablice(SERWER, wlasciciel.cookie);
+  const { klucz } = await zapytajSerwer(SERWER, "POST", `/api/tablice/${tablica}/zaproszenia`, wlasciciel, { osoby: 1 });
   await page.goto(`/zaproszenie#${klucz}`);
   await expect(zaloz(page)).toBeVisible();
 }

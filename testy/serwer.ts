@@ -111,6 +111,11 @@ export async function czekajNa(adres: string, { proces, log }: ReturnType<typeof
     .toBe(200);
 }
 
+/** Najwięcej pamięci, ile proces zajmował od startu. */
+export function szczytPamieciKB(pid: number): number {
+  return Number(/VmHWM:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]);
+}
+
 async function nasluchuj(serwer: Server): Promise<number> {
   await new Promise<void>((gotowe) => serwer.listen(0, "127.0.0.1", gotowe));
   return (serwer.address() as AddressInfo).port;

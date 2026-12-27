@@ -7,7 +7,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { type ClientRequest, request } from "node:http";
 import { join, relative } from "node:path";
 import { expect, test } from "@playwright/test";
-import { dodaj, idElementow, Karta, kreska, zamykajKartyPoTestach } from "./karta";
+import { dodaj, idElementow, Karta, kreska, type Miejsce, zamykajKartyPoTestach } from "./karta";
 import { nowaOsoba, tablicaZOsobami, utworzTablice } from "./konta";
 import {
   duzyPng,
@@ -22,7 +22,7 @@ import {
   WEBP,
   webpZExif,
 } from "./obrazy-pliki";
-import { katalogTymczasowy, KORZEN, sprzatajPoTestach, uruchom } from "./serwer";
+import { katalogTymczasowy, KORZEN, sprzatajPoTestach, szczytPamieciKB, uruchom } from "./serwer";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -41,7 +41,6 @@ async function serwerObrazow() {
 }
 
 type Osoba = { cookie: string };
-type Miejsce = { adres: string; tablica: string };
 
 const sciezkaObrazu = (tablica: string, nazwa: string) => `/api/tablice/${tablica}/obrazy/${nazwa}`;
 
@@ -270,8 +269,6 @@ test("element „obraz” przyjmuje się tylko ze skrótem obrazu dodanego na te
   expect(idElementow(odpowiedzi)).toEqual([dobry.id, dobry.id]);
   expect(odpowiedzi[0].elementy![0]).toMatchObject(dobry);
 });
-
-const szczytPamieciKB = (pid: number) => Number(/VmHWM:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]);
 
 /** Wysyła nagłówki i pierwszą połowę pliku, a potem milknie. */
 function urwaneWyslanie(miejsce: Miejsce, plik: Buffer, osoba: Osoba): ClientRequest {
