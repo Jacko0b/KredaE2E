@@ -12,10 +12,11 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, type Page, type Request, test } from "@playwright/test";
+import { chromium, expect, type Locator, type Page, type Request, test } from "@playwright/test";
 import { osobaWPrzegladarce } from "./dwie-osoby";
 import { HASLO, komenda, nowaTablica, nowyNick, widacTablice, zalogujPrzegladarke, zapytajZeStrony } from "./konta";
 import { bajtyBazy, nowaPrzegladarka, SERWER, sprzatajPoTestach } from "./serwer";
+import { oczekujWSrodku, ramka } from "./uklad";
 
 sprzatajPoTestach();
 
@@ -397,5 +398,214 @@ test("pytanie o usunięcie osoby i nick z 30 znaków widać w całości, a przyc
     }
     // Jeden wiersz nicku ma 20 px: na telefonie ten nick musi się złamać.
     if (ekran.width === 360) expect(nickProstokat.height, "nick w kilku wierszach").toBeGreaterThan(20);
+  }
+});
+
+// KRE-104. Niskie okna, w których okno „Zaproś” trzeba przewijać. Testy nie zakładają, który element się przewija.
+const NISKIE_OKNA = [{ width: 844, height: 390 }, { width: 390, height: 844 }, { width: 320, height: 568 }];
+const wOknie = (rozmiar: { width: number; height: number }) => `w oknie ${rozmiar.width}×${rozmiar.height}`;
+
+async function dolaczOsoby(page: Page, ile: number) {
+  const { klucz } = await utworzLink(page, ile);
+  for (let i = 0; i < ile; i++) {
+    expect((await zalozKonto({ nick: nowyNick(), haslo: HASLO, klucz })).ok).toBe(true);
+  }
+}
+
+// Właściciel i dziewięć osób, czyli 10 na tablicy.
+async function tablicaZDziesiecioma(page: Page) {
+  await wlascicielNaTablicy(page);
+  await dolaczOsoby(page, 9);
+}
+
+async function otworzOknoZLinkiem(page: Page) {
+  const okno = await otworzOkno(page);
+  await okno.getByRole("button", { name: "Utwórz link" }).click();
+  await expect(okno.getByRole("textbox", { name: "Link z zaproszeniem" })).toBeVisible();
+  return okno;
+}
+
+/** Przewija na sam dół wszystko, co w oknie da się przewinąć, i mówi, czy cokolwiek się ruszyło. */
+function przewinDoKonca(okno: Locator) {
+  return okno.evaluate((dialog) =>
+    [dialog, ...dialog.querySelectorAll("*")].filter((e) => {
+      e.scrollTop = e.scrollHeight;
+      return e.scrollTop > 0;
+    }).length > 0,
+  );
+}
+
+test("po przewinięciu okna „Zaproś” do końca tytuł i × są na miejscu, a × zamyka okno", async ({ page }) => {
+  await tablicaZDziesiecioma(page);
+
+  for (const rozmiar of NISKIE_OKNA) {
+    await page.setViewportSize(rozmiar);
+    const okno = await otworzOknoZLinkiem(page);
+    expect(await przewinDoKonca(okno), `treść się przewija ${wOknie(rozmiar)}`).toBe(true);
+
+    const tytul = okno.getByRole("heading", { name: "Zaproś na tablicę" });
+    const zamknij = okno.getByRole("button", { name: "Zamknij" });
+    for (const [element, nazwa] of [[tytul, "tytuł"], [zamknij, "×"]] as const) {
+      await expect(element, `${nazwa} ${wOknie(rozmiar)}`).toBeInViewport({ ratio: 1 });
+      oczekujWSrodku(await ramka(element), await ramka(okno), `${nazwa} ${wOknie(rozmiar)}`);
+    }
+    // Myszą po współrzędnych, bo click() sam przewinąłby do przycisku.
+    const x = await ramka(zamknij);
+    await page.mouse.click(x.x + x.width / 2, x.y + x.height / 2);
+    await expect(okno).toBeHidden();
+  }
+});
+
+test("pytanie o usunięcie ostatniej osoby ma pod przyciskami co najmniej 16 px", async ({ page }) => {
+  await tablicaZDziesiecioma(page);
+
+  for (const rozmiar of NISKIE_OKNA) {
+    await page.setViewportSize(rozmiar);
+    const okno = await otworzOknoZLinkiem(page);
+    const usun = okno.getByRole("button", { name: /^Usuń: / }).last();
+    const nick = (await usun.getAttribute("aria-label"))!.replace("Usuń: ", "");
+    // Ostatnia osoba jest na samym dole, więc najpierw przewija się do końca.
+    await przewinDoKonca(okno);
+    await usun.click();
+    await expect(okno.getByText("Usunąć tę osobę?")).toBeVisible();
+
+    for (const element of [
+      okno.getByText(nick, { exact: true }),
+      okno.getByRole("button", { name: `Anuluj: ${nick}` }),
+      okno.getByRole("button", { name: `Usuń: ${nick}` }),
+    ]) {
+      await expect(element, wOknie(rozmiar)).toBeInViewport({ ratio: 1 });
+      const [e, panel] = [await ramka(element), await ramka(okno)];
+      oczekujWSrodku(e, panel, `pytanie ${wOknie(rozmiar)}`);
+      expect(panel.y + panel.height - (e.y + e.height), `odstęp od dołu ${wOknie(rozmiar)}`).toBeGreaterThanOrEqual(16);
+    }
+    await page.keyboard.press("Escape");
+    await expect(okno).toBeHidden();
+  }
+});
+
+/**
+ * Element z fokusem w oknie dialogowym: jego nazwa i to, co go zasłania. Obrys ma się mieścić w każdym przodku,
+ * który przycina zawartość, a element poza nagłówkiem ma leżeć pod nagłówkiem. Poza oknem daje null.
+ */
+function fokusWOknie(page: Page) {
+  return page.evaluate(() => {
+    const element = document.activeElement as HTMLElement | null;
+    const dialog = element?.closest("dialog");
+    if (!element || !dialog) return null;
+    const nazwa = element.getAttribute("aria-label") ?? (element.textContent?.trim() || element.tagName);
+    const e = element.getBoundingClientRect();
+    const styl = getComputedStyle(element);
+    const obrys = parseFloat(styl.outlineWidth) + parseFloat(styl.outlineOffset);
+    const zasloniete: string[] = [];
+    if (styl.outlineStyle === "none") zasloniete.push("brak obrysu");
+    for (let p: HTMLElement | null = element.parentElement; p && dialog.contains(p); p = p.parentElement) {
+      if (getComputedStyle(p).overflowY === "visible") continue;
+      const r = p.getBoundingClientRect();
+      const gora = r.top + p.clientTop;
+      const lewa = r.left + p.clientLeft;
+      if (
+        e.top - obrys < gora - 0.5 || e.bottom + obrys > gora + p.clientHeight + 0.5 ||
+        e.left - obrys < lewa - 0.5 || e.right + obrys > lewa + p.clientWidth + 0.5
+      ) {
+        zasloniete.push(`obrys ucięty przez ${p.tagName}.${p.className}`);
+      }
+    }
+    const naglowek = dialog.querySelector("h2")!.parentElement!;
+    if (!naglowek.contains(element) && e.top - obrys < naglowek.getBoundingClientRect().bottom - 0.5) {
+      zasloniete.push("nachodzi na nagłówek");
+    }
+    return { nazwa, zasloniete };
+  });
+}
+
+test("Tab i Shift+Tab przez okno „Zaproś” pokazują cały obrys fokusu pod nagłówkiem", async ({ page }) => {
+  await tablicaZDziesiecioma(page);
+
+  for (const rozmiar of NISKIE_OKNA) {
+    await page.setViewportSize(rozmiar);
+    const okno = await otworzOknoZLinkiem(page);
+    const ostatnia = (await okno.getByRole("button", { name: /^Usuń: / }).last().getAttribute("aria-label"))!;
+    // Dwa razy więcej naciśnięć, niż jest przycisków i pól, więc każde obejście jest pełne.
+    const ile = 2 * (await okno.locator("button, input, select").count());
+
+    for (const klawisz of ["Tab", "Shift+Tab"]) {
+      const odwiedzone = new Set<string>();
+      for (let i = 0; i < ile; i++) {
+        await page.keyboard.press(klawisz);
+        const fokus = await fokusWOknie(page);
+        if (!fokus) continue; // fokus na chwilę wychodzi poza stronę
+        odwiedzone.add(fokus.nazwa);
+        expect(fokus.zasloniete, `${klawisz}: „${fokus.nazwa}” ${wOknie(rozmiar)}`).toEqual([]);
+      }
+      expect([...odwiedzone], `${klawisz} ${wOknie(rozmiar)}`).toEqual(expect.arrayContaining(["Zamknij", ostatnia]));
+    }
+    await page.keyboard.press("Escape");
+    await expect(okno).toBeHidden();
+  }
+});
+
+// Wymiary zmierzone przed KRE-104: stały nagłówek nie może niczego przesunąć w oknie, które się nie przewija.
+test("w dużym oknie okno „Zaproś” ma te same wymiary i odstępy", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await wlascicielNaTablicy(page);
+  await dolaczOsoby(page, 2);
+  const okno = await otworzOkno(page);
+
+  const elementy = {
+    okno,
+    tytul: okno.getByRole("heading", { name: "Zaproś na tablicę" }),
+    zamknij: okno.getByRole("button", { name: "Zamknij" }),
+    liczbaOsob: okno.getByLabel("Ile osób może wejść"),
+    utworz: okno.getByRole("button", { name: "Utwórz link" }),
+    naglowekOsob: okno.getByRole("heading", { name: "Osoby na tablicy (3)" }),
+    ostatniPrzycisk: okno.getByRole("button", { name: /^Usuń: / }).last(),
+  };
+  const ramki: Record<string, number[]> = {};
+  for (const [nazwa, element] of Object.entries(elementy)) {
+    const r = await ramka(element);
+    ramki[nazwa] = [r.x, r.y, r.width, r.height].map(Math.round);
+  }
+  expect(ramki).toEqual({
+    okno: [1064, 72, 360, 468],
+    tytul: [1082, 100, 148, 24],
+    zamknij: [1362, 90, 44, 44],
+    liczbaOsob: [1082, 166, 88, 48],
+    utworz: [1178, 166, 228, 48],
+    naglowekOsob: [1082, 330, 324, 20],
+    ostatniPrzycisk: [1338, 472, 68, 44],
+  });
+});
+
+// Chromium bez okna domyślnie chowa paski przewijania, więc ten test uruchamia przeglądarkę, która je rysuje.
+test("naciśnięcie paska przewijania zostawia okno „Zaproś”, a naciśnięcie tła je zamyka", async ({ baseURL }) => {
+  const przegladarka = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  try {
+    const page = await przegladarka.newPage({ baseURL, viewport: { width: 844, height: 390 } });
+    await wlascicielNaTablicy(page);
+    const okno = await otworzOknoZLinkiem(page);
+    await przewinDoKonca(okno);
+    const przewijany = await okno.evaluateHandle((dialog) => {
+      const e = [...dialog.querySelectorAll<HTMLElement>("*")].find((e) => e.scrollTop > 0)!;
+      e.scrollTop = 0;
+      return e;
+    });
+    // Dwie klatki: po nich uchwyt paska jest już narysowany na górze i nie leży w miejscu naciśnięcia.
+    await page.evaluate(() => new Promise((gotowe) => requestAnimationFrame(() => requestAnimationFrame(gotowe))));
+    const pasek = await przewijany.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const szerokosc = e.offsetWidth - e.clientWidth;
+      return { szerokosc, x: r.right - szerokosc / 2, y: r.bottom - 30 };
+    });
+    expect(pasek.szerokosc, "pasek przewijania jest narysowany").toBeGreaterThan(0);
+
+    await page.mouse.click(pasek.x, pasek.y);
+    await expect.poll(() => przewijany.evaluate((e) => e.scrollTop), "pasek przewinął treść").toBeGreaterThan(0);
+    await expect(okno).toBeVisible();
+
+    await page.mouse.click(20, 200);
+    await expect(okno).toBeHidden();
+  } finally {
+    await przegladarka.close();
   }
 });
