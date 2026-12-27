@@ -466,8 +466,9 @@ test.describe("obrys i wypełnienie", () => {
 
   /** Prostokąt o takim obrysie i wnętrzu; `null` znaczy, że tej części nie ma. */
   async function oczekujWygladu(page: Page, r: Prostokat, obrys: Kolor | null, wypelnienie: Kolor | null) {
-    // Bez obrysu brzeg ma kolor wypełnienia.
-    await oczekujKoloru(page, (obrys ?? wypelnienie)!, boki(r));
+    // Bez obrysu brzeg ma kolor wypełnienia i jedną jednostkę, więc zewnętrzny piksel przy prawym i dolnym boku jest
+    // zamalowany tylko w połowie.
+    await oczekujKoloru(page, (obrys ?? wypelnienie)!, boki(obrys ? r : { ...r, x1: r.x1 - 1, y1: r.y1 - 1 }));
     if (wypelnienie) await oczekujKoloru(page, wypelnienie, [srodek(r), { x: r.x0 + 8, y: r.y0 + 8 }]);
     else await oczekujPustki(page, [srodek(r), { x: r.x0 + 8, y: r.y0 + 8 }]);
     // Dalej niż sięga ramka zaznaczenia z uchwytami.
@@ -683,10 +684,10 @@ test.describe("obrys i wypełnienie", () => {
     await oczekujWygladu(page, { x0: 300, y0: 200, x1: 500, y1: 320 }, CZARNY, null);
 
     const oba = ksztalt({ wypelnienie: "#99b3ff", x: 5500 });
-    const samoWypelnienie = ksztalt({ kolor: undefined, wypelnienie: "#99b3ff", x: 8000 });
+    const samoWypelnienie = ksztalt({ kolor: undefined, wypelnienie: "#99b3ff", y: 4000 });
     await karta.zapisz([dodaj(oba), dodaj(samoWypelnienie)]);
     await oczekujWygladu(page, { x0: 550, y0: 200, x1: 750, y1: 320 }, CZARNY, JASNONIEBIESKI);
-    await oczekujWygladu(page, { x0: 800, y0: 200, x1: 1000, y1: 320 }, null, JASNONIEBIESKI);
+    await oczekujWygladu(page, { x0: 300, y0: 400, x1: 500, y1: 520 }, null, JASNONIEBIESKI);
 
     const zle: [string, object][] = [
       ["kształt bez obrysu i wypełnienia", ksztalt({ kolor: undefined })],
