@@ -60,8 +60,9 @@ test("`move` jest nad kreską i we wnętrzu ramki zaznaczenia, a nad pustym miej
   await wybierz(page, "Zaznaczanie");
   const srodek = { x: 720, y: 180 };
   await najedz(page, srodek, "default", "przed zaznaczeniem łamanej");
-  await page.mouse.click(600, 200);
-  await oczekujKursora(page, { x: 600, y: 200 }, "move", "po kliknięciu, bez ruchu myszy");
+  // Z dala od uchwytu w środku lewego boku, który ma własny kursor.
+  await page.mouse.click(600, 170);
+  await oczekujKursora(page, { x: 600, y: 170 }, "move", "po kliknięciu, bez ruchu myszy");
   await najedz(page, srodek, "move", "wnętrze ramki z dala od linii");
   const ramka = (await ramkaZaznaczenia(page))!;
   await najedz(page, { x: ramka.x1 + 4, y: 180 }, "default", "tuż za ramką");

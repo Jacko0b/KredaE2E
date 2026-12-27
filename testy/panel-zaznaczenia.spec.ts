@@ -17,7 +17,7 @@ import {
 } from "./dwie-osoby";
 import { zamykajKartyPoTestach } from "./karta";
 import type { Wycinek } from "./piksele";
-import { oczekujBezRamki, oczekujRamkiKreski, ramkaZaznaczenia } from "./ramka-zaznaczenia";
+import { oczekujBezRamki, oczekujRamki, oczekujRamkiKreski } from "./ramka-zaznaczenia";
 import { sprzatajPoTestach } from "./serwer";
 import {
   dotyk,
@@ -50,6 +50,8 @@ const CZARNY: Kolor = [0, 0, 0];
 const panel = (page: Page) => page.getByRole("group", { name: "Zaznaczenie", exact: true });
 const powiel = (page: Page) => panel(page).getByRole("button", { name: "Powiel", exact: true });
 const usun = (page: Page) => panel(page).getByRole("button", { name: "Usuń", exact: true });
+const przyciskiPanelu = (page: Page) =>
+  ["Powiel", "Na wierzch", "Pod spód", "Usuń"].map((name) => panel(page).getByRole("button", { name, exact: true }));
 const zaznaczanie = (page: Page) => page.getByRole("button", { name: "Zaznaczanie", exact: true });
 const cofnij = (page: Page) => page.getByRole("button", { name: "Cofnij", exact: true });
 
@@ -90,18 +92,6 @@ test.describe("telefon 390×844 z dotykiem", () => {
     await expect(panelRysowania(page)).toBeHidden();
   }
 
-  /** Ramka otacza linie od `od` do `doPunktu` z zapasem kilku pikseli. */
-  async function oczekujRamkiNaTelefonie(page: Page, od: Punkt, doPunktu: Punkt) {
-    await expect
-      .poll(async () => {
-        const r = await ramkaZaznaczenia(page, POLE_TELEFONU);
-        if (!r) return "nie ma ramki";
-        const odstepy = [od.x - r.x0, od.y - r.y0, r.x1 - doPunktu.x, r.y1 - doPunktu.y];
-        return odstepy.every((o) => o >= 5 && o <= 12) ? "otacza" : `odstępy ramki: ${odstepy.join(", ")}`;
-      })
-      .toBe("otacza");
-  }
-
   test("„Powiel” daje zaznaczone kopie obok, „Usuń” usuwa je u obu osób, a jedno „Cofnij” oddaje obie", async ({
     browser,
   }) => {
@@ -116,10 +106,10 @@ test.describe("telefon 390×844 z dotykiem", () => {
     await zaznaczanie(ola).tap();
     await expect(panel(ola), "nic nie jest zaznaczone").toBeHidden();
     await palcem(ola, { x: 60, y: 260 }, { x: 200, y: 340 }, { x: 320, y: 430 });
-    await oczekujRamkiNaTelefonie(ola, { x: 100, y: 300 }, { x: 250, y: 380 });
+    await oczekujRamki(ola, { x: 100, y: 300 }, { x: 250, y: 380 }, POLE_TELEFONU);
 
     await powiel(ola).tap();
-    await oczekujRamkiNaTelefonie(ola, { x: 124, y: 324 }, { x: 274, y: 404 });
+    await oczekujRamki(ola, { x: 124, y: 324 }, { x: 274, y: 404 }, POLE_TELEFONU);
     for (const page of [ola, kuba]) await oczekujKoloru(page, CZARNY, [...oryginaly, ...kopie]);
 
     await usun(ola).tap();
@@ -138,9 +128,10 @@ test.describe("telefon 390×844 z dotykiem", () => {
     await otworzTablice(page);
     await oczekujPolaczenia(page);
     await rysujOlowkiem(page);
-    const cel = { x: 217, y: 674 };
-    await palcem(page, { x: 100, y: cel.y }, { x: 200, y: cel.y }, { x: 300, y: cel.y });
-    const naKresceObok = [{ x: 110, y: cel.y }, { x: 290, y: cel.y }];
+    const cel = { x: 274, y: 674 };
+    // Końce kreski wystają spod panelu, więc jej kolor widać także po zaznaczeniu.
+    await palcem(page, { x: 40, y: cel.y }, { x: 200, y: cel.y }, { x: 350, y: cel.y });
+    const naKresceObok = [{ x: 55, y: cel.y }, { x: 340, y: cel.y }];
     await oczekujKoloru(page, CZARNY, naKresceObok);
     await zaznaczanie(page).tap();
 
@@ -218,8 +209,10 @@ test("klawiaturą: przytrzymany Enter powiela raz, a po „Usuń” fokus trafia
   await oczekujPustki(page, naKresce(308));
   await expect(powiel(page)).toBeFocused();
 
-  await page.keyboard.press("Tab");
-  await expect(usun(page)).toBeFocused();
+  for (const przycisk of przyciskiPanelu(page).slice(1)) {
+    await page.keyboard.press("Tab");
+    await expect(przycisk).toBeFocused();
+  }
   await page.keyboard.press("Enter");
   await expect(panel(page)).toBeHidden();
   await expect(zaznaczanie(page)).toBeFocused();
@@ -246,7 +239,7 @@ test("panel ma przyciski co najmniej 44×44 px i na nic nie zachodzi w czterech 
     if ((await naglowekOsob.getAttribute("aria-expanded")) === "false") await naglowekOsob.click();
     await expect(naglowekOsob).toHaveAttribute("aria-expanded", "true");
     const okno = `okno ${width}×${height}`;
-    for (const przycisk of [powiel(page), usun(page)]) {
+    for (const przycisk of przyciskiPanelu(page)) {
       const pole = await ramka(przycisk);
       expect(pole.width, `${okno}: szerokość przycisku`).toBeGreaterThanOrEqual(44);
       expect(pole.height, `${okno}: wysokość przycisku`).toBeGreaterThanOrEqual(44);

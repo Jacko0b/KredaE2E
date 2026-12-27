@@ -23,15 +23,18 @@ export async function ramkaZaznaczenia(page: Page, wycinek: Wycinek = POLE): Pro
   return { x0: x + znaleziona.x0, y0: y + znaleziona.y0, x1: x + znaleziona.x1, y1: y + znaleziona.y1 };
 }
 
-/** Czeka na ramkę wokół linii od `od` do `doPunktu`: z każdej strony kilka pikseli dalej niż sama kreska. */
-export async function oczekujRamki(page: Page, od: Punkt, doPunktu: Punkt) {
+/**
+ * Czeka na ramkę wokół linii od `od` do `doPunktu`: z każdej strony kilka pikseli dalej niż sama kreska. Sama linia ramki
+ * sięga około 10 px, a uchwyty, które na niej stoją i mają ten sam kolor, do około 15 px.
+ */
+export async function oczekujRamki(page: Page, od: Punkt, doPunktu: Punkt, wycinek: Wycinek = POLE) {
   await expect
     .poll(
       async () => {
-        const r = await ramkaZaznaczenia(page);
+        const r = await ramkaZaznaczenia(page, wycinek);
         if (!r) return "nie ma ramki";
         const odstepy = [od.x - r.x0, od.y - r.y0, r.x1 - doPunktu.x, r.y1 - doPunktu.y];
-        return odstepy.every((o) => o >= 5 && o <= 12) ? "otacza" : `odstępy ramki: ${odstepy.join(", ")}`;
+        return odstepy.every((o) => o >= 5 && o <= 16) ? "otacza" : `odstępy ramki: ${odstepy.join(", ")}`;
       },
       { message: `ramka wokół ${od.x},${od.y} – ${doPunktu.x},${doPunktu.y}` },
     )
