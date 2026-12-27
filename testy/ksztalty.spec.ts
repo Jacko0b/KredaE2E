@@ -629,6 +629,37 @@ test.describe("obrys i wypełnienie", () => {
     await oczekujUObu(NIEBIESKI, NIEBIESKI, DOMYSLNE_WYPELNIENIE);
   });
 
+  test("„Własny kolor” zmienia zaznaczony kształt raz, po zatwierdzeniu w oknie wyboru", async ({ page }) => {
+    const wyslane = wyslaneZmiany(page);
+    const r = { x0: 300, y0: 200, x1: 500, y1: 320 };
+    await tablica(page);
+    await wybierzKsztalt(page, "Prostokąt");
+    await narysujKsztalt(page, r);
+    await wybierz(page, "Zaznaczanie");
+    await page.mouse.click(400, 200);
+    const okno = panelZaznaczenia(page).getByRole("group", { name: "Kolor obrysu" }).getByLabel("Własny kolor", { exact: true });
+    // Okno wyboru należy do systemu, więc test wysyła te same zdarzenia co ono.
+    const wOknie = (zdarzenie: "input" | "change", kolor: string) =>
+      okno.evaluate(
+        (pole: HTMLInputElement, [zdarzenie, kolor]) => {
+          pole.value = kolor;
+          pole.dispatchEvent(new Event(zdarzenie, { bubbles: true }));
+        },
+        [zdarzenie, kolor],
+      );
+
+    for (const kolor of ["#00ff00", "#00ffff", "#0000ff"]) await wOknie("input", kolor);
+    await dwieKlatki(page);
+    await oczekujWygladu(page, r, CZARNY, null);
+    expect(wyslane.zmiany, "przed zatwierdzeniem jest tylko narysowanie").toHaveLength(1);
+
+    await wOknie("change", "#0000ff");
+    await oczekujWygladu(page, r, NIEBIESKI, null);
+    expect(wyslane.zmiany, "zatwierdzenie to jedna zmiana").toHaveLength(2);
+    await cofnij(page).click();
+    await oczekujWygladu(page, r, CZARNY, null);
+  });
+
   for (const figura of FIGURY) {
     test(`${figura} z wypełnieniem łapie się za środek i tam też działa gumka`, async ({ page }) => {
       const r = { x0: 300, y0: 200, x1: 500, y1: 340 };
