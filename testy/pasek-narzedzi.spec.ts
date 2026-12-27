@@ -8,8 +8,8 @@ import { najedz, przejdzTabDo, tlo } from "./przyciski";
 import { otworzTablice, panelPrzyblizenia as przyblizanie, pasekNarzedzi as pasek } from "./tablica";
 import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
-const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Laser", "Obraz", "Tekst"];
-const DZIALAJACE = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Laser"];
+const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Kształty", "Gumka", "Laser", "Obraz", "Tekst"];
+const DZIALAJACE = ["Zaznaczanie", "Łapka", "Rysowanie", "Kształty", "Gumka", "Laser"];
 /** „Obraz” otwiera wybór pliku, więc nie jest narzędziem do włączenia: nie ma aria-pressed. */
 const DO_NACISNIECIA = [...DZIALAJACE, "Obraz"];
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
@@ -18,7 +18,7 @@ const SZARY = "rgb(242, 242, 242)";
 const POMARANCZOWY = "rgb(247, 108, 0)";
 const CIEMNY_POMARANCZOWY = "rgb(222, 97, 0)";
 const TELEFONY_W_PIONIE = [[360, 740], [412, 839]];
-// Najciaśniejsze okna, w których siedem przycisków musi się jeszcze zmieścić.
+// Najciaśniejsze okna, w których osiem przycisków musi się jeszcze zmieścić.
 const CIASNE_OKNA = [[320, 568], [640, 360], [667, 375], [600, 480]];
 
 const narzedzie = (page: Page, nazwa: string) => pasek(page).getByRole("button", { name: nazwa, exact: true });
@@ -222,7 +222,7 @@ test("aktywne narzędzie zostaje żółte z obwódką pod myszą i w czasie naci
 test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest widoczny", async ({ page }) => {
   await otworzTablice(page);
   // „Rysowanie” jest aktywne od wejścia, więc wybieramy je na końcu, po innym narzędziu.
-  for (const nazwa of ["Zaznaczanie", "Łapka", "Gumka", "Laser", "Rysowanie"]) {
+  for (const nazwa of ["Zaznaczanie", "Łapka", "Kształty", "Gumka", "Laser", "Rysowanie"]) {
     const przycisk = narzedzie(page, nazwa);
     await przejdzTabDo(page, przycisk);
     await expect(przycisk).not.toHaveCSS("outline-style", "none");
