@@ -44,6 +44,12 @@ export const bezKursorow = (page: Page) =>
 
 export const obecnosc = (page: Page) => page.getByRole("region", { name: "Osoby" });
 export const stan = (page: Page) => obecnosc(page).getByRole("status");
+export const naglowekOsob = (page: Page) => obecnosc(page).getByRole("button", { name: /^Osoby/ });
+
+/** W małym oknie lista startuje zwinięta i zwija się po każdym skoku i włączeniu podążania. */
+export async function rozwinListe(page: Page) {
+  if ((await naglowekOsob(page).getAttribute("aria-expanded")) === "false") await naglowekOsob(page).click();
+}
 
 export async function oczekujPolaczenia(page: Page) {
   await expect(stan(page)).toContainText("Połączono");
