@@ -3,7 +3,7 @@
  */
 import { expect, type Page } from "@playwright/test";
 import { farba, POLE, type Prostokat, type Wycinek } from "./piksele";
-import { dwieKlatki, pasekNarzedzi } from "./tablica";
+import { dwieKlatki, pasekNarzedzi, type Punkt, wybierz } from "./tablica";
 
 export const przyciskKsztaltow = (page: Page) => pasekNarzedzi(page).getByRole("button", { name: "Kształty", exact: true });
 export const panelKsztaltow = (page: Page) => page.getByRole("group", { name: "Rodzaj i wygląd kształtu" });
@@ -25,6 +25,21 @@ export async function wybierzKsztalt(page: Page, nazwa: string) {
   await przycisk.click();
   await expect(przycisk).toHaveAttribute("aria-pressed", "true");
   await zamknijPanelKsztaltow(page);
+}
+
+export async function ustawGrubosc(page: Page, grubosc: number) {
+  await otworzPanelKsztaltow(page);
+  await panelKsztaltow(page).getByRole("slider", { name: "Grubość obrysu" }).fill(`${grubosc}`);
+  await zamknijPanelKsztaltow(page);
+}
+
+export const zaznaczenie = (page: Page) => page.getByRole("group", { name: "Zaznaczenie", exact: true });
+
+/** Wybiera „Zaznaczanie” i klika element w tym punkcie. */
+export async function zaznacz(page: Page, { x, y }: Punkt) {
+  await wybierz(page, "Zaznaczanie");
+  await page.mouse.click(x, y);
+  await expect(zaznaczenie(page)).toBeVisible();
 }
 
 /** Wszystko narysowane we fragmencie okna zajmuje dokładnie taki prostokąt, z dokładnością do `luz` pikseli. */

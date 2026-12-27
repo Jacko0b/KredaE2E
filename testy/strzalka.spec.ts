@@ -15,16 +15,16 @@ import { dodaj, idElementow, Karta, zamykajKartyPoTestach } from "./karta";
 import { tablicaZOsobami } from "./konta";
 import {
   oczekujObrysu,
-  otworzPanelKsztaltow,
-  panelKsztaltow,
+  ustawGrubosc,
   wybierzKsztalt,
   wyslaneZmiany,
-  zamknijPanelKsztaltow,
+  zaznacz,
+  zaznaczenie,
 } from "./ksztalty";
 import { farba, type Prostokat, type Wycinek } from "./piksele";
 import { oczekujBezRamki, ramkaZaznaczenia } from "./ramka-zaznaczenia";
 import { sprzatajPoTestach } from "./serwer";
-import { dwieKlatki, otworzTablice, przeciagnij, przytrzymaj, type Punkt, wybierz } from "./tablica";
+import { dwieKlatki, otworzTablice, przeciagnij, przytrzymaj, wybierz } from "./tablica";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -36,7 +36,6 @@ test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
 const CZARNY: Kolor = [0, 0, 0];
 
 const cofnij = (page: Page) => page.getByRole("button", { name: "Cofnij", exact: true });
-const zaznaczenie = (page: Page) => page.getByRole("group", { name: "Zaznaczenie", exact: true });
 const groty = (page: Page) => zaznaczenie(page).getByRole("group", { name: "Groty" });
 const grot = (page: Page, nazwa: string) => groty(page).getByRole("button", { name: nazwa, exact: true });
 const NAZWY_GROTOW = ["Bez grotu", "Grot na końcu", "Grot na początku", "Groty na obu końcach"];
@@ -52,22 +51,10 @@ async function tablica(page: Page) {
   await ustawGrubosc(page, 6);
 }
 
-async function ustawGrubosc(page: Page, grubosc: number) {
-  await otworzPanelKsztaltow(page);
-  await panelKsztaltow(page).getByRole("slider", { name: "Grubość obrysu" }).fill(`${grubosc}`);
-  await zamknijPanelKsztaltow(page);
-}
-
 async function odznacz(page: Page) {
   await page.keyboard.press("Escape");
   await expect(zaznaczenie(page)).toBeHidden();
   await oczekujBezRamki(page);
-}
-
-async function zaznacz(page: Page, { x, y }: Punkt) {
-  await wybierz(page, "Zaznaczanie");
-  await page.mouse.click(x, y);
-  await expect(zaznaczenie(page)).toBeVisible();
 }
 
 const obrys = (x0: number, y0: number, x1: number, y1: number): Prostokat => ({ x0, y0, x1, y1 });
