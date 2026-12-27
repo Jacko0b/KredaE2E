@@ -80,12 +80,43 @@ export function kwantyl(liczby: number[], czesc: number): number {
   return [...liczby].sort((a, b) => a - b)[Math.floor(czesc * (liczby.length - 1))];
 }
 
-// Klatka przy 60 na sekundę trwa 16,7 ms.
-export function oczekujPlynnosci({ odstepy, kod }: Pomiar) {
+/** Dwie liczby, które oceniamy w jednym pomiarze. */
+function ocenianeLiczby({ odstepy, kod }: Pomiar) {
   expect(odstepy.length).toBeGreaterThan(60);
-  const sredni = odstepy.reduce((suma, ms) => suma + ms, 0) / odstepy.length;
-  expect(sredni, "średni odstęp między klatkami").toBeLessThan(20);
-  expect(kwantyl(kod, 0.95), "95. percentyl pracy kodu w klatce").toBeLessThan(16.7);
+  const sredniOdstep = odstepy.reduce((suma, ms) => suma + ms, 0) / odstepy.length;
+  return { sredniOdstep, praca: kwantyl(kod, 0.95) };
+}
+
+// Klatka przy 60 na sekundę trwa 16,7 ms.
+function oczekujWProgach(sredniOdstep: number, praca: number, zPomiarow = "") {
+  expect(sredniOdstep, `średni odstęp między klatkami${zPomiarow}`).toBeLessThan(20);
+  expect(praca, `95. percentyl pracy kodu w klatce${zPomiarow}`).toBeLessThan(16.7);
+}
+
+export function oczekujPlynnosci(pomiar: Pomiar) {
+  const { sredniOdstep, praca } = ocenianeLiczby(pomiar);
+  oczekujWProgach(sredniOdstep, praca);
+}
+
+/**
+ * Mierzy to samo działanie pięć razy i ocenia medianę każdej z liczb: chwilowe obciążenie komputera psuje pojedyncze
+ * powtórzenia, a za wolny kod wszystkie. `przed` i `po` nie są mierzone i przywracają stan dla następnego powtórzenia.
+ */
+export async function oczekujPlynnosciPowtorzen(
+  page: Page,
+  { przed, mierzone, po }: Record<"przed" | "mierzone" | "po", () => Promise<void>>,
+) {
+  const wyniki: ReturnType<typeof ocenianeLiczby>[] = [];
+  for (let i = 0; i < 5; i++) {
+    await przed();
+    const pomiar = await mierzKlatki(page);
+    await mierzone();
+    wyniki.push(ocenianeLiczby(await pomiar.zakoncz()));
+    await po();
+  }
+  const odstepy = wyniki.map((wynik) => wynik.sredniOdstep);
+  const prace = wyniki.map((wynik) => wynik.praca);
+  oczekujWProgach(kwantyl(odstepy, 0.5), kwantyl(prace, 0.5), `, mediana z ${JSON.stringify(wyniki)}`);
 }
 
 /**

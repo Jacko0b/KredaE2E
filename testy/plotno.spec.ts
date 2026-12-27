@@ -5,7 +5,7 @@
  */
 import { expect, type Page, test } from "@playwright/test";
 import { policzPiksele, type Wycinek } from "./piksele";
-import { kwantyl, mierzKlatki, narysuj2000Kresek, oczekujPlynnosci } from "./plynnosc";
+import { kwantyl, mierzKlatki, narysuj2000Kresek, oczekujPlynnosci, oczekujPlynnosciPowtorzen } from "./plynnosc";
 import {
   dwieKlatki,
   otworzTablice,
@@ -198,17 +198,26 @@ async function otworzTabliceZ2000Kresek(page: Page) {
 }
 
 test("przy 2000 kresek na ekranie przeciąganie gumką na skos nie gubi klatek", async ({ page }) => {
+  test.setTimeout(90_000);
   await otworzTabliceZ2000Kresek(page);
   await wybierz(page, "Gumka");
+  const naDrodze = { x: 940, y: 542 };
 
-  await page.mouse.move(190, 140);
-  await page.mouse.down();
-  const wymazywanie = await mierzKlatki(page);
-  for (let i = 1; i <= 120; i++) await page.mouse.move(190 + i * 12.5, 140 + i * 6.7);
-  oczekujPlynnosci(await wymazywanie.zakoncz());
-  await page.mouse.up();
-
-  await oczekujPustki(page, { x: 940, y: 542 });
+  await oczekujPlynnosciPowtorzen(page, {
+    przed: async () => {
+      await oczekujKreski(page, naDrodze);
+      await page.mouse.move(190, 140);
+      await page.mouse.down();
+    },
+    mierzone: async () => {
+      for (let i = 1; i <= 120; i++) await page.mouse.move(190 + i * 12.5, 140 + i * 6.7);
+    },
+    po: async () => {
+      await page.mouse.up();
+      await oczekujPustki(page, naDrodze);
+      await page.getByRole("button", { name: "Cofnij", exact: true }).click();
+    },
+  });
 });
 
 /** Puszcza rysowaną kreskę i zwraca najdłuższą pracę strony w jednej z klatek po tym, razem z malowaniem. */
