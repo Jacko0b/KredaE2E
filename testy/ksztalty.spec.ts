@@ -6,7 +6,7 @@
  * („Czerwony”). Escape zamyka panel. Nowych data-testid nie trzeba.
  */
 import { randomUUID } from "node:crypto";
-import { expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import {
   bezKursorow,
   CZERWONY,
@@ -16,8 +16,9 @@ import {
   oczekujPustki,
   wlasciciel,
   zaproszona,
+  zGosciem,
 } from "./dwie-osoby";
-import { dodaj, idElementow, Karta, zamykajKartyPoTestach } from "./karta";
+import { dodaj, idElementow, Karta, kreska, zamykajKartyPoTestach } from "./karta";
 import { tablicaZOsobami } from "./konta";
 import { farba, POLE, type Prostokat, type Wycinek } from "./piksele";
 import { oczekujBezRamki, oczekujRamki } from "./ramka-zaznaczenia";
@@ -435,4 +436,276 @@ test("na telefonie panel kształtów mieści się nad paskiem, a „Rysowanie”
     await zamknijPanelKsztaltow(page);
     await expect(przyciskKsztaltow(page), "fokus wraca po Escape").toBeFocused();
   }
+});
+
+/**
+ * KRE-139. Z projektu ekranu testy zakładają, w panelu kształtów i tak samo w panelu „Zaznaczenie”: przełączniki „Obrys”
+ * i „Wypełnienie” (aria-pressed: true, false albo mixed; ostatni włączony ma aria-disabled), a pod nimi grupy „Kolor
+ * obrysu” (paleta bez zmian) i „Kolor wypełnienia” („Jasnozielony”, „Jasnoniebieski”, domyślnie #ffd599). W danych
+ * elementu dochodzi opcjonalne `wypelnienie`, a kształt bez `kolor` nie ma obrysu. Nowych data-testid nie trzeba.
+ */
+test.describe("obrys i wypełnienie", () => {
+  const ZIELONY: Kolor = [0, 255, 0];
+  const NIEBIESKI: Kolor = [0, 0, 255];
+  const DOMYSLNE_WYPELNIENIE: Kolor = [255, 213, 153]; // #ffd599
+  const JASNONIEBIESKI: Kolor = [153, 179, 255]; // #99b3ff
+
+  const panelZaznaczenia = (page: Page) => page.getByRole("group", { name: "Zaznaczenie", exact: true });
+  const przelacznik = (panel: Locator, name: "Obrys" | "Wypełnienie") => panel.getByRole("button", { name, exact: true });
+  const probka = (panel: Locator, czego: "obrysu" | "wypełnienia", name: string) =>
+    panel.getByRole("group", { name: `Kolor ${czego}` }).getByRole("button", { name, exact: true });
+  const wybraneProbki = (panel: Locator, czego: "obrysu" | "wypełnienia") =>
+    panel.getByRole("group", { name: `Kolor ${czego}` }).getByRole("button", { pressed: true });
+
+  const srodek = ({ x0, y0, x1, y1 }: Prostokat): Punkt => ({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 });
+  /** Środki górnego, dolnego i bocznych boków. */
+  const boki = (r: Prostokat): Punkt[] => {
+    const { x, y } = srodek(r);
+    return [{ x, y: r.y0 }, { x, y: r.y1 }, { x: r.x0, y }, { x: r.x1, y }];
+  };
+
+  /** Prostokąt o takim obrysie i wnętrzu; `null` znaczy, że tej części nie ma. */
+  async function oczekujWygladu(page: Page, r: Prostokat, obrys: Kolor | null, wypelnienie: Kolor | null) {
+    // Bez obrysu brzeg ma kolor wypełnienia.
+    await oczekujKoloru(page, (obrys ?? wypelnienie)!, boki(r));
+    if (wypelnienie) await oczekujKoloru(page, wypelnienie, [srodek(r), { x: r.x0 + 8, y: r.y0 + 8 }]);
+    else await oczekujPustki(page, [srodek(r), { x: r.x0 + 8, y: r.y0 + 8 }]);
+    // Dalej niż sięga ramka zaznaczenia z uchwytami.
+    await oczekujPustki(page, [{ x: r.x0 - 22, y: srodek(r).y }, { x: srodek(r).x, y: r.y1 + 22 }]);
+  }
+
+  async function narysujKsztalt(page: Page, { x0, y0, x1, y1 }: Prostokat) {
+    await przeciagnij(page, { x: x0, y: y0 }, { x: x1, y: y1 });
+  }
+
+  async function dwieOsoby(browser: Browser) {
+    const ola = await wlasciciel(browser, {}, bezKursorow);
+    const kuba = await zaproszona(browser, ola, {}, bezKursorow);
+    await oczekujPolaczenia(ola.page);
+    await oczekujPolaczenia(kuba.page);
+    return { ola: ola.page, kuba: kuba.page };
+  }
+
+  test("rysuje się sam obrys, samo wypełnienie i oba w różnych kolorach, a obu naraz nie da się wyłączyć", async ({
+    browser,
+  }) => {
+    const { ola, kuba } = await dwieOsoby(browser);
+    const panel = panelKsztaltow(ola);
+    const obrys = przelacznik(panel, "Obrys");
+    const wypelnienie = przelacznik(panel, "Wypełnienie");
+    const samObrys = { x0: 150, y0: 180, x1: 300, y1: 300 };
+    const samoWypelnienie = { x0: 380, y0: 180, x1: 530, y1: 300 };
+    const oba = { x0: 610, y0: 180, x1: 760, y1: 300 };
+
+    await otworzPanelKsztaltow(ola);
+    await expect(obrys).toHaveAttribute("aria-pressed", "true");
+    await expect(wypelnienie).toHaveAttribute("aria-pressed", "false");
+    await expect(obrys, "jedyna włączona część").toHaveAttribute("aria-disabled", "true");
+    await obrys.focus();
+    await ola.keyboard.press("Enter");
+    await expect(obrys).toHaveAttribute("aria-pressed", "true");
+    await zamknijPanelKsztaltow(ola);
+    await narysujKsztalt(ola, samObrys);
+
+    await otworzPanelKsztaltow(ola);
+    await wypelnienie.click();
+    await probka(panel, "wypełnienia", "Jasnoniebieski").click();
+    await obrys.click();
+    await expect(obrys).toHaveAttribute("aria-pressed", "false");
+    await expect(wypelnienie, "jedyna włączona część").toHaveAttribute("aria-disabled", "true");
+    await wypelnienie.focus();
+    await ola.keyboard.press("Enter");
+    await expect(wypelnienie).toHaveAttribute("aria-pressed", "true");
+    await zamknijPanelKsztaltow(ola);
+    await narysujKsztalt(ola, samoWypelnienie);
+
+    await otworzPanelKsztaltow(ola);
+    await probka(panel, "obrysu", "Czerwony").click(); // wybór koloru włącza tę część
+    await expect(obrys).toHaveAttribute("aria-pressed", "true");
+    await zamknijPanelKsztaltow(ola);
+    await narysujKsztalt(ola, oba);
+
+    async function oczekujTrzech(page: Page) {
+      await oczekujWygladu(page, samObrys, CZARNY, null);
+      await oczekujWygladu(page, samoWypelnienie, null, JASNONIEBIESKI);
+      await oczekujWygladu(page, oba, CZERWONY, JASNONIEBIESKI);
+    }
+    await oczekujTrzech(ola);
+    await oczekujTrzech(kuba);
+    await kuba.reload();
+    await oczekujPolaczenia(kuba);
+    await oczekujTrzech(kuba);
+  });
+
+  test("zmiana przełącznika i koloru przy zaznaczonym kształcie widać u obu osób i da się ją cofnąć", async ({
+    browser,
+  }) => {
+    const { ola, kuba } = await dwieOsoby(browser);
+    const panel = panelZaznaczenia(ola);
+    const r = { x0: 300, y0: 200, x1: 500, y1: 320 };
+    async function oczekujUObu(obrys: Kolor | null, wypelnienie: Kolor | null) {
+      await oczekujWygladu(ola, r, obrys, wypelnienie);
+      await oczekujWygladu(kuba, r, obrys, wypelnienie);
+    }
+
+    await wybierzKsztalt(ola, "Prostokąt");
+    await narysujKsztalt(ola, r);
+    await wybierz(ola, "Zaznaczanie");
+    await ola.mouse.click(400, 200);
+    await expect(przelacznik(panel, "Obrys")).toHaveAttribute("aria-pressed", "true");
+    await expect(przelacznik(panel, "Wypełnienie")).toHaveAttribute("aria-pressed", "false");
+
+    await przelacznik(panel, "Wypełnienie").click();
+    await expect(przelacznik(panel, "Wypełnienie")).toHaveAttribute("aria-pressed", "true");
+    await oczekujUObu(CZARNY, DOMYSLNE_WYPELNIENIE);
+    await probka(panel, "wypełnienia", "Jasnoniebieski").click();
+    await oczekujUObu(CZARNY, JASNONIEBIESKI);
+    await probka(panel, "obrysu", "Czerwony").click();
+    await oczekujUObu(CZERWONY, JASNONIEBIESKI);
+    await przelacznik(panel, "Obrys").click();
+    await expect(przelacznik(panel, "Obrys")).toHaveAttribute("aria-pressed", "false");
+    await oczekujUObu(null, JASNONIEBIESKI);
+
+    await cofnij(ola).click();
+    await oczekujUObu(CZERWONY, JASNONIEBIESKI);
+    await expect(przelacznik(panel, "Obrys"), "panel nadąża za cofnięciem").toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("zmiana kilku zaznaczonych kształtów omija kreskę, cofa się jednym „Cofnij” i nie udaje jednego koloru", async ({
+    browser,
+  }) => {
+    const { ola, kuba } = await dwieOsoby(browser);
+    const panel = panelZaznaczenia(ola);
+    const lewy = { x0: 200, y0: 180, x1: 350, y1: 300 };
+    const prawy = { x0: 450, y0: 180, x1: 600, y1: 300 };
+    const naKreseczce = [{ x: 300, y: 400 }, { x: 500, y: 400 }];
+    async function oczekujUObu(obrysLewego: Kolor, obrysPrawego: Kolor, wypelnienie: Kolor | null) {
+      for (const page of [ola, kuba]) {
+        await oczekujWygladu(page, lewy, obrysLewego, wypelnienie);
+        await oczekujWygladu(page, prawy, obrysPrawego, wypelnienie);
+        await oczekujKoloru(page, CZARNY, naKreseczce);
+      }
+    }
+
+    await wybierz(ola, "Ołówek");
+    await przeciagnij(ola, { x: 250, y: 400 }, { x: 550, y: 400 });
+    await wybierzKsztalt(ola, "Prostokąt");
+    await narysujKsztalt(ola, lewy);
+    await otworzPanelKsztaltow(ola);
+    await probka(panelKsztaltow(ola), "obrysu", "Czerwony").click();
+    await zamknijPanelKsztaltow(ola);
+    await narysujKsztalt(ola, prawy);
+    await oczekujUObu(CZARNY, CZERWONY, null);
+
+    await wybierz(ola, "Zaznaczanie");
+    await ola.keyboard.press("Control+a");
+    await expect(probka(panel, "obrysu", "Czarny")).toBeVisible();
+    await expect(wybraneProbki(panel, "obrysu"), "kształty mają różne kolory").toHaveCount(0);
+
+    await probka(panel, "obrysu", "Zielony").click();
+    await oczekujUObu(ZIELONY, ZIELONY, null);
+    await expect(probka(panel, "obrysu", "Zielony")).toHaveAttribute("aria-pressed", "true");
+    // To samo jeszcze raz niczego nie zmienia, więc nie dokłada działania do cofnięcia.
+    await probka(panel, "obrysu", "Zielony").click();
+    await przelacznik(panel, "Wypełnienie").click();
+    await oczekujUObu(ZIELONY, ZIELONY, DOMYSLNE_WYPELNIENIE);
+
+    await cofnij(ola).click();
+    await oczekujUObu(ZIELONY, ZIELONY, null);
+    await cofnij(ola).click();
+    await oczekujUObu(CZARNY, CZERWONY, null);
+
+    // Tylko jeden kształt ma wypełnienie: stan mieszany, a naciśnięcie włącza je wszystkim.
+    await ola.keyboard.press("Escape");
+    await ola.mouse.click(275, 180);
+    await przelacznik(panel, "Wypełnienie").click();
+    await oczekujWygladu(ola, lewy, CZARNY, DOMYSLNE_WYPELNIENIE);
+    await ola.keyboard.press("Control+a");
+    await expect(przelacznik(panel, "Wypełnienie")).toHaveAttribute("aria-pressed", "mixed");
+    await przelacznik(panel, "Wypełnienie").click();
+    await expect(przelacznik(panel, "Wypełnienie")).toHaveAttribute("aria-pressed", "true");
+    await probka(panel, "obrysu", "Niebieski").click();
+    await oczekujUObu(NIEBIESKI, NIEBIESKI, DOMYSLNE_WYPELNIENIE);
+  });
+
+  for (const figura of FIGURY) {
+    test(`${figura} z wypełnieniem łapie się za środek i tam też działa gumka`, async ({ page }) => {
+      const r = { x0: 300, y0: 200, x1: 500, y1: 340 };
+      await tablica(page);
+      await otworzPanelKsztaltow(page);
+      await panelKsztaltow(page).getByRole("button", { name: figura, exact: true }).click();
+      await przelacznik(panelKsztaltow(page), "Wypełnienie").click();
+      await przelacznik(panelKsztaltow(page), "Obrys").click();
+      await zamknijPanelKsztaltow(page);
+      await narysujKsztalt(page, r);
+      await oczekujKoloru(page, DOMYSLNE_WYPELNIENIE, [srodek(r)]);
+
+      await wybierz(page, "Zaznaczanie");
+      // Róg prostokąta wokół koła leży poza kołem.
+      if (figura === "Koło") {
+        await page.mouse.click(r.x0 + 10, r.y0 + 10);
+        await dwieKlatki(page);
+        await expect(panelZaznaczenia(page)).toBeHidden();
+      }
+      await przeciagnij(page, srodek(r), { x: srodek(r).x + 300, y: srodek(r).y });
+      await expect(panelZaznaczenia(page)).toBeVisible();
+      await oczekujKoloru(page, DOMYSLNE_WYPELNIENIE, [{ x: srodek(r).x + 300, y: srodek(r).y }]);
+      await oczekujPustki(page, [srodek(r)]);
+
+      await wybierz(page, "Gumka");
+      await przeciagnij(page, { x: 680, y: 270 }, { x: 720, y: 270 });
+      await page.mouse.move(100, 650);
+      await expect.poll(() => farba(page), "wypełniony kształt zmazany od środka").toBeNull();
+    });
+  }
+
+  test("kształt w dawnym zapisie wygląda jak wcześniej, a serwer pilnuje, by miał obrys albo wypełnienie", async ({
+    page,
+  }) => {
+    await bezKursorow(page);
+    const { karta } = await zGosciem(page);
+    const ksztalt = (zmienione: object = {}) => ({
+      id: randomUUID(),
+      rodzaj: "ksztalt",
+      figura: "prostokat",
+      x: 3000,
+      y: 2000,
+      szerokosc: 2000,
+      wysokosc: 1200,
+      kolor: "#000000",
+      grubosc: 30,
+      krycie: 100,
+      ...zmienione,
+    });
+
+    const dawny = ksztalt();
+    await karta.zapisz([dodaj(dawny)]);
+    await oczekujWygladu(page, { x0: 300, y0: 200, x1: 500, y1: 320 }, CZARNY, null);
+
+    const oba = ksztalt({ wypelnienie: "#99b3ff", x: 5500 });
+    const samoWypelnienie = ksztalt({ kolor: undefined, wypelnienie: "#99b3ff", x: 8000 });
+    await karta.zapisz([dodaj(oba), dodaj(samoWypelnienie)]);
+    await oczekujWygladu(page, { x0: 550, y0: 200, x1: 750, y1: 320 }, CZARNY, JASNONIEBIESKI);
+    await oczekujWygladu(page, { x0: 800, y0: 200, x1: 1000, y1: 320 }, null, JASNONIEBIESKI);
+
+    const zle: [string, object][] = [
+      ["kształt bez obrysu i wypełnienia", ksztalt({ kolor: undefined })],
+      ["zły kolor wypełnienia", ksztalt({ wypelnienie: "red" })],
+      ["kreska bez koloru", { ...kreska({ x: 0, y: 0 }), kolor: undefined }],
+    ];
+    for (const [opis, element] of zle) {
+      const id = randomUUID();
+      karta.wyslij({ typ: "zmiana", id, zmiany: [dodaj(element)] });
+      const odpowiedz = await karta.wiadomosc(opis, (w) => (w.typ === "blad" || w.typ === "potwierdzenie") && w.id === id);
+      expect(odpowiedz.typ, opis).toBe("blad");
+    }
+
+    const [kawalek] = await karta.patrz([{ x: 0, y: 0 }]);
+    const zapisane = new Map(kawalek.elementy!.map((e) => [e.id, e]));
+    expect(zapisane.size).toBe(3);
+    expect(zapisane.get(dawny.id)).not.toHaveProperty("wypelnienie");
+    expect(zapisane.get(oba.id)).toMatchObject({ kolor: "#000000", wypelnienie: "#99b3ff" });
+    expect(zapisane.get(samoWypelnienie.id)).toMatchObject({ wypelnienie: "#99b3ff", grubosc: 30 });
+    expect(zapisane.get(samoWypelnienie.id)).not.toHaveProperty("kolor");
+  });
 });
