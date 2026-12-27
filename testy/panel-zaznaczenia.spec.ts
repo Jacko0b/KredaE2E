@@ -50,6 +50,8 @@ const CZARNY: Kolor = [0, 0, 0];
 const panel = (page: Page) => page.getByRole("group", { name: "Zaznaczenie", exact: true });
 const powiel = (page: Page) => panel(page).getByRole("button", { name: "Powiel", exact: true });
 const usun = (page: Page) => panel(page).getByRole("button", { name: "Usuń", exact: true });
+const przyciskiPanelu = (page: Page) =>
+  ["Powiel", "Na wierzch", "Pod spód", "Usuń"].map((name) => panel(page).getByRole("button", { name, exact: true }));
 const zaznaczanie = (page: Page) => page.getByRole("button", { name: "Zaznaczanie", exact: true });
 const cofnij = (page: Page) => page.getByRole("button", { name: "Cofnij", exact: true });
 
@@ -138,9 +140,10 @@ test.describe("telefon 390×844 z dotykiem", () => {
     await otworzTablice(page);
     await oczekujPolaczenia(page);
     await rysujOlowkiem(page);
-    const cel = { x: 217, y: 674 };
-    await palcem(page, { x: 100, y: cel.y }, { x: 200, y: cel.y }, { x: 300, y: cel.y });
-    const naKresceObok = [{ x: 110, y: cel.y }, { x: 290, y: cel.y }];
+    const cel = { x: 274, y: 674 };
+    // Końce kreski wystają spod panelu, więc jej kolor widać także po zaznaczeniu.
+    await palcem(page, { x: 40, y: cel.y }, { x: 200, y: cel.y }, { x: 350, y: cel.y });
+    const naKresceObok = [{ x: 55, y: cel.y }, { x: 340, y: cel.y }];
     await oczekujKoloru(page, CZARNY, naKresceObok);
     await zaznaczanie(page).tap();
 
@@ -218,8 +221,10 @@ test("klawiaturą: przytrzymany Enter powiela raz, a po „Usuń” fokus trafia
   await oczekujPustki(page, naKresce(308));
   await expect(powiel(page)).toBeFocused();
 
-  await page.keyboard.press("Tab");
-  await expect(usun(page)).toBeFocused();
+  for (const przycisk of przyciskiPanelu(page).slice(1)) {
+    await page.keyboard.press("Tab");
+    await expect(przycisk).toBeFocused();
+  }
   await page.keyboard.press("Enter");
   await expect(panel(page)).toBeHidden();
   await expect(zaznaczanie(page)).toBeFocused();
@@ -246,7 +251,7 @@ test("panel ma przyciski co najmniej 44×44 px i na nic nie zachodzi w czterech 
     if ((await naglowekOsob.getAttribute("aria-expanded")) === "false") await naglowekOsob.click();
     await expect(naglowekOsob).toHaveAttribute("aria-expanded", "true");
     const okno = `okno ${width}×${height}`;
-    for (const przycisk of [powiel(page), usun(page)]) {
+    for (const przycisk of przyciskiPanelu(page)) {
       const pole = await ramka(przycisk);
       expect(pole.width, `${okno}: szerokość przycisku`).toBeGreaterThanOrEqual(44);
       expect(pole.height, `${okno}: wysokość przycisku`).toBeGreaterThanOrEqual(44);
