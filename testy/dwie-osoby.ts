@@ -4,7 +4,7 @@
  */
 import { type Browser, expect, type Page } from "@playwright/test";
 import { Karta } from "./karta";
-import { nowaOsoba, nowaTablica, zalogujPrzegladarke, zapytajZeStrony } from "./konta";
+import { nowaOsoba, nowaTablica, zalogujPrzegladarke, zapytajSerwer, zapytajZeStrony } from "./konta";
 import { policzPiksele } from "./piksele";
 import { nowaPrzegladarka, SERWER } from "./serwer";
 import { otworzTablice, type Punkt } from "./tablica";
@@ -118,12 +118,7 @@ export async function dolaczGoscia(page: Page) {
   const tablica = page.url().split("/").pop()!;
   const { klucz } = await zapytaj(page, "POST", `/api/tablice/${tablica}/zaproszenia`, { osoby: 1 });
   const gosc = await nowaOsoba(SERWER);
-  const dolaczenie = await fetch(`${SERWER}/api/dolaczenie`, {
-    method: "POST",
-    headers: { Origin: SERWER, Cookie: gosc.cookie, "Content-Type": "application/json" },
-    body: JSON.stringify({ klucz }),
-  });
-  expect(dolaczenie.ok, `dołączenie: ${dolaczenie.status}`).toBe(true);
+  await zapytajSerwer(SERWER, "POST", "/api/dolaczenie", gosc, { klucz });
   const otworzKarte = () => Karta.otworz({ adres: SERWER, tablica }, gosc);
   return { nick: gosc.nick, karta: await otworzKarte(), otworzKarte };
 }

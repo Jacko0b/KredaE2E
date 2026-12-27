@@ -3,7 +3,6 @@
  * serwera przy kartach, które nie nadążają. Kształt wiadomości opisuje KredaServer/PROTOKOL.md.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import WebSocket from "ws";
@@ -18,8 +17,17 @@ import {
   type Miejsce,
   zamykajKartyPoTestach,
 } from "./karta";
-import { nowaOsoba, utworzTablice } from "./konta";
-import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zakonczony } from "./serwer";
+import { nowaOsoba, tablicaZOsobami, utworzTablice, zapytajSerwer } from "./konta";
+import {
+  katalogTymczasowy,
+  KORZEN,
+  SERWER,
+  sprzatajPoTestach,
+  szczytPamieciKB,
+  uruchom,
+  zakoncz,
+  zakonczony,
+} from "./serwer";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -28,32 +36,6 @@ zamykajKartyPoTestach();
 test.describe.configure({ timeout: 90_000 });
 
 type Osoba = { nick: string; cookie: string };
-function szczytPamieciKB(pid: number): number {
-  return Number(/VmHWM:\s+(\d+) kB/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]);
-}
-
-async function zapytaj(adres: string, metoda: string, sciezka: string, osoba: Osoba, tresc?: object) {
-  const odp = await fetch(`${adres}${sciezka}`, {
-    method: metoda,
-    headers: { Origin: adres, Cookie: osoba.cookie, "Content-Type": "application/json" },
-    body: tresc && JSON.stringify(tresc),
-  });
-  expect(odp.ok, `${metoda} ${sciezka}: ${odp.status}`).toBe(true);
-  return odp.status === 204 ? undefined : odp.json();
-}
-
-// Nowa tablica z tyloma osobami, ile trzeba. Pierwsza jest właścicielem.
-async function tablicaZOsobami(ile: number, adres = SERWER, dane = process.env.KREDA_DANE) {
-  const osoby = await Promise.all(Array.from({ length: ile }, () => nowaOsoba(adres, { dane })));
-  const [wlasciciel, ...goscie] = osoby;
-  const tablica = await utworzTablice(adres, wlasciciel.cookie);
-  if (goscie.length > 0) {
-    const sciezka = `/api/tablice/${tablica}/zaproszenia`;
-    const { klucz } = await zapytaj(adres, "POST", sciezka, wlasciciel, { osoby: goscie.length });
-    for (const gosc of goscie) await zapytaj(adres, "POST", "/api/dolaczenie", gosc, { klucz });
-  }
-  return { miejsce: { adres, tablica }, osoby };
-}
 
 const otworzKarty = (miejsce: Miejsce, osoby: Osoba[]) => Promise.all(osoby.map((o) => Karta.otworz(miejsce, o)));
 
@@ -251,8 +233,8 @@ test("usunięty członek i wylogowana osoba tracą połączenia w ciągu sekundy
   for (const karta of [ola, kuba, drugaKartaKuby, iza]) await karta.patrz([TU]);
 
   const czlonkowie = `/api/tablice/${miejsce.tablica}/czlonkowie`;
-  const lista: { id: number; nick: string }[] = await zapytaj(SERWER, "GET", czlonkowie, wlasciciel);
-  await zapytaj(SERWER, "DELETE", `${czlonkowie}/${lista.find((c) => c.nick === czlonek.nick)!.id}`, wlasciciel);
+  const lista: { id: number; nick: string }[] = await zapytajSerwer(SERWER, "GET", czlonkowie, wlasciciel);
+  await zapytajSerwer(SERWER, "DELETE", `${czlonkowie}/${lista.find((c) => c.nick === czlonek.nick)!.id}`, wlasciciel);
   for (const karta of [kuba, drugaKartaKuby]) {
     await karta.czekaj("rozłączenie usuniętego", () => karta.zamknieta || undefined, 1_000);
   }
@@ -264,7 +246,7 @@ test("usunięty członek i wylogowana osoba tracą połączenia w ciągu sekundy
     expect(karta.odebrane.filter((w) => w.typ === "zmiana")).toEqual([]);
   }
 
-  await zapytaj(SERWER, "DELETE", "/api/logowanie", wychodzacy);
+  await zapytajSerwer(SERWER, "DELETE", "/api/logowanie", wychodzacy);
   await iza.czekaj("rozłączenie wylogowanego", () => iza.zamknieta || undefined, 1_000);
   expect(ola.zamknieta, "pozostali zostają").toBe(false);
 });

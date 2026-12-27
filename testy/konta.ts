@@ -1,6 +1,6 @@
 /**
  * Wspólne dla testów, które działają jako zalogowana osoba: zakładanie kont komendą, logowanie przez API
- * i w przeglądarce, żądania z wnętrza strony oraz tworzenie i otwieranie tablic.
+ * i w przeglądarce, żądania do serwera i z wnętrza strony oraz tworzenie, zapełnianie osobami i otwieranie tablic.
  */
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -52,6 +52,23 @@ export async function nowaOsoba(adres: string, { dane = process.env.KREDA_DANE, 
   return { nick, cookie: await sesja(adres, nick, HASLO, origin) };
 }
 
+/** Żądanie zalogowanej osoby bez przeglądarki. Musi się udać. Zwraca odczytany JSON. */
+export async function zapytajSerwer(
+  adres: string,
+  metoda: string,
+  sciezka: string,
+  osoba: { cookie: string },
+  tresc?: object,
+) {
+  const odp = await fetch(`${adres}${sciezka}`, {
+    method: metoda,
+    headers: { Origin: adres, Cookie: osoba.cookie, "Content-Type": "application/json" },
+    body: tresc && JSON.stringify(tresc),
+  });
+  expect(odp.ok, `${metoda} ${sciezka}: ${odp.status}`).toBe(true);
+  return odp.status === 204 ? undefined : odp.json();
+}
+
 /** Żądanie z wnętrza strony, więc z ciasteczkiem zalogowanej w niej osoby i nagłówkiem Origin. `tresc` to JSON. */
 export function zapytajZeStrony(page: Page, metoda: string, adres: string, tresc: string | null = null) {
   return page.evaluate(
@@ -87,6 +104,19 @@ export async function utworzTablice(adres: string, cookie: string, origin = adre
   const id: unknown = await odp.json();
   expect(id).toEqual(expect.stringMatching(UUID));
   return id as string;
+}
+
+// Nowa tablica z tyloma osobami, ile trzeba. Pierwsza jest właścicielem.
+export async function tablicaZOsobami(ile: number, adres = SERWER, dane = process.env.KREDA_DANE) {
+  const osoby = await Promise.all(Array.from({ length: ile }, () => nowaOsoba(adres, { dane })));
+  const [wlasciciel, ...goscie] = osoby;
+  const tablica = await utworzTablice(adres, wlasciciel.cookie);
+  if (goscie.length > 0) {
+    const zaproszenia = `/api/tablice/${tablica}/zaproszenia`;
+    const { klucz } = await zapytajSerwer(adres, "POST", zaproszenia, wlasciciel, { osoby: goscie.length });
+    for (const gosc of goscie) await zapytajSerwer(adres, "POST", "/api/dolaczenie", gosc, { klucz });
+  }
+  return { miejsce: { adres, tablica }, osoby };
 }
 
 export async function status(adres: string, id: string, cookie: string): Promise<number> {
