@@ -20,7 +20,7 @@ Dockerfile w KredaEnvironment:
 | Zmienna | Znaczenie |
 |---|---|
 | `PORT` | port HTTP i WebSocket |
-| `KREDA_DANE` | folder danych z bazą `kreda.db`. Brakujący folder serwer tworzy z prawami tylko dla siebie. Gdy istniejący jest dostępny dla innych użytkowników, serwer nie startuje. |
+| `KREDA_DANE` | folder danych z bazą `kreda.db` i folderem `obrazy/`. Brakujący folder serwer tworzy z prawami tylko dla siebie. Gdy istniejący jest dostępny dla innych użytkowników, serwer nie startuje. |
 | `KREDA_STRONA` | folder zbudowanego klienta. Serwer wczytuje go przy starcie, a bez `index.html` nie startuje. |
 | `KREDA_ADRESY` | własne adresy strony, rozdzielone przecinkami, np. `https://kreda.example`. Tylko z nich serwer przyjmuje zmiany. Pusta znaczy `http://localhost:PORT`. |
 
