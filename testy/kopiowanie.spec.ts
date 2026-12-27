@@ -201,6 +201,7 @@ test("Ctrl+A zaznacza tylko elementy widoczne na ekranie, także przy wybranym o
   await page.keyboard.press("Delete");
   await oczekujPustki(page, [...naKresce(200), ...naKresce(400)]);
 
+  await page.mouse.move(640, 360); // po „Cofnij” mysz stoi nad nagłówkiem, a kółko przesuwa tylko płótno
   await page.mouse.wheel(0, -800);
   await oczekujKoloru(page, CZARNY, naKresce(260));
 });
