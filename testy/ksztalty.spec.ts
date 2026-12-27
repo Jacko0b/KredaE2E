@@ -46,7 +46,7 @@ import {
   rysowanie,
   wybierz,
 } from "./tablica";
-import { oczekujBrakuNachodzenia } from "./uklad";
+import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -388,6 +388,8 @@ test("na telefonie panel kształtów mieści się nad paskiem, a „Rysowanie”
     await expect(panelKsztaltow(page), okno).toBeInViewport({ ratio: 1 });
     await expect(pasekNarzedzi(page), okno).toBeInViewport({ ratio: 1 });
     await oczekujBrakuNachodzenia(panelKsztaltow(page), { pasek: pasekNarzedzi(page) }, `panel ${okno}`);
+    const suwak = await ramka(panelKsztaltow(page).getByRole("slider", { name: "Grubość obrysu" }));
+    expect(suwak.width, `szerokość suwaka ${okno}`).toBeGreaterThanOrEqual(100);
 
     await rysowanie(page).click();
     await expect(panelRysowania(page), okno).toBeVisible();
