@@ -38,7 +38,7 @@ export async function wybierzWPanelu(page: Page, ...nazwy: string[]) {
   await zamknijPanel(page);
 }
 
-export async function wybierz(page: Page, nazwa: "Ołówek" | "Zakreślacz" | "Gumka" | "Łapka") {
+export async function wybierz(page: Page, nazwa: "Ołówek" | "Zakreślacz" | "Gumka" | "Łapka" | "Zaznaczanie") {
   if (nazwa === "Ołówek" || nazwa === "Zakreślacz") await wybierzWPanelu(page, nazwa);
   else await page.getByRole("button", { name: nazwa }).click();
   const okno = page.viewportSize()!;
