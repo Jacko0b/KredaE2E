@@ -250,8 +250,8 @@ for (const sposob of SPOSOBY_MYSZA) {
     const znak = await narysujZnak(page);
     if (sposob.lapka) await wybierz(page, "Łapka");
 
-    // Puszczenie poza oknem, które przeglądarka zgłasza.
-    await przesunMysza(page, sposob, { x: 1200, y: 300 }, { x: 1320, y: 350 });
+    // Puszczenie poza oknem, które przeglądarka zgłasza. Chwyt leży pod panelem osób.
+    await przesunMysza(page, sposob, { x: 1200, y: 500 }, { x: 1320, y: 550 });
     await page.mouse.move(500, 500, { steps: 5 });
     await dwieKlatki(page);
     await oczekujZnaku(page, znak, 120, 50, "po puszczeniu poza oknem");
