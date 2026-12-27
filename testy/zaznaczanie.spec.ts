@@ -1,8 +1,6 @@
 /**
  * KRE-097: narzędzie „Zaznaczanie” zaznacza kliknięciem element i przesuwa go przeciągnięciem. Ramkę poznaje po jej
- * pomarańczowych pikselach (#f76c00), które otaczają obrys kreski w odległości kilku pikseli. Obie przeglądarki mają to
- * samo okno i nie przesuwają widoku. Nowych data-testid nie trzeba. „Kod zaznaczania nie sprawdza rodzaju elementu”
- * nie da się zobaczyć z zewnątrz, więc tego tu nie ma.
+ * pomarańczowych pikselach (#f76c00), które otaczają obrys kreski w odległości kilku pikseli.
  */
 import { expect, type Page, test } from "@playwright/test";
 import {
@@ -174,6 +172,34 @@ test("ramka idzie za elementem, który ktoś przesunął, i znika, gdy ktoś go 
   await przeciagnij(kuba.page, { x: 400, y: 335 }, { x: 400, y: 385 });
   await oczekujPustki(ola.page, naKresce(360));
   await oczekujBezRamki(ola.page);
+});
+
+test("cofnięcie przesunięcia kreski, którą ktoś usunął, nie zatrzymuje cofania wcześniejszych", async ({ browser }) => {
+  const ola = await wlasciciel(browser, {}, bezKursorow);
+  const kuba = await zaproszona(browser, ola, {}, bezKursorow);
+  await oczekujPolaczenia(ola.page);
+  await oczekujPolaczenia(kuba.page);
+  await wybierz(ola.page, "Ołówek");
+  await narysuj(ola.page, 260);
+  await narysuj(ola.page, 360);
+  await wybierz(ola.page, "Zaznaczanie");
+  await przeciagnij(ola.page, { x: 400, y: 360 }, { x: 400, y: 460 });
+  await oczekujKreski(kuba.page, 460, 360);
+
+  await wybierz(kuba.page, "Gumka");
+  await przeciagnij(kuba.page, { x: 400, y: 435 }, { x: 400, y: 485 });
+  await oczekujPustki(ola.page, naKresce(460));
+
+  // Przesunięcie i narysowanie usuniętej kreski, a potem narysowanie pierwszej.
+  const cofnij = ola.page.getByRole("button", { name: "Cofnij", exact: true });
+  await cofnij.click();
+  await cofnij.click();
+  await dwieKlatki(ola.page);
+  await oczekujKreski(ola.page, 260, 360);
+  await cofnij.click();
+  for (const { page } of [ola, kuba]) await oczekujPustki(page, naKresce(260));
+  await expect(cofnij).toBeDisabled();
+  await expect(ola.page.getByText("Nie udało się zapisać")).toHaveCount(0);
 });
 
 /** Po przesunięciu penem albo palcem: kreska i ramka są w nowym miejscu, także po odświeżeniu. */
