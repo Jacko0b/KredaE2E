@@ -19,7 +19,7 @@ import {
 import { Karta, dodaj, idElementow, kreska, zamykajKartyPoTestach } from "./karta";
 import { nowaOsoba, utworzTablice } from "./konta";
 import { policzPiksele, type Prostokat, type Wycinek } from "./piksele";
-import { mierzKlatki, narysujFale, oczekujPlynnosci } from "./plynnosc";
+import { narysujFale, oczekujPlynnosciPowtorzen } from "./plynnosc";
 import { oczekujBezRamki, oczekujRamki, oczekujRamkiKreski, ramkaZaznaczenia } from "./ramka-zaznaczenia";
 import { SERWER, sprzatajPoTestach } from "./serwer";
 import {
@@ -437,18 +437,28 @@ test("przeciąganie 500 zaznaczonych kresek nie gubi klatek", async ({ page }) =
   await otworzTablice(page);
   await oczekujPolaczenia(page);
   await narysujDoZaznaczenia(page, zapisy, PIECSET);
-  const przed = await czarne(page);
+  const przedPrzesunieciem = await czarne(page);
+  let wyslane = 0;
 
-  await zaznaczWszystkie(page);
-  await page.mouse.move(900, 500);
-  await page.mouse.down();
-  const przeciaganie = await mierzKlatki(page);
-  for (let i = 1; i <= 120; i++) await page.mouse.move(900 + (i % 40) * 6, 500 + i);
-  oczekujPlynnosci(await przeciaganie.zakoncz());
-  await page.mouse.up();
-
-  await odznaczWszystkie(page);
-  await oczekujRysunku(page, przed, 0, 120);
+  await oczekujPlynnosciPowtorzen(page, {
+    przed: async () => {
+      await oczekujRysunku(page, przedPrzesunieciem);
+      await zaznaczWszystkie(page);
+      wyslane = zapisy.wyslane.length;
+      await page.mouse.move(900, 500);
+      await page.mouse.down();
+    },
+    mierzone: async () => {
+      for (let i = 1; i <= 120; i++) await page.mouse.move(900 + (i % 40) * 6, 500 + i);
+    },
+    po: async () => {
+      await page.mouse.up();
+      await expect.poll(() => operacje(zapisy.wyslane, wyslane)).toEqual([Array(500).fill("przesun")]);
+      await odznaczWszystkie(page);
+      await oczekujRysunku(page, przedPrzesunieciem, 0, 120);
+      await page.getByRole("button", { name: "Cofnij", exact: true }).click();
+    },
+  });
 });
 
 test("zbyt duże zaznaczenie daje komunikat, a elementy zostają na miejscu", async ({ page }) => {
