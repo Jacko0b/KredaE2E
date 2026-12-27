@@ -141,8 +141,9 @@ test.describe("telefon 390×844 z dotykiem", () => {
     await oczekujPolaczenia(page);
     await rysujOlowkiem(page);
     const cel = { x: 274, y: 674 };
-    await palcem(page, { x: 100, y: cel.y }, { x: 200, y: cel.y }, { x: 300, y: cel.y });
-    const naKresceObok = [{ x: 110, y: cel.y }, { x: 290, y: cel.y }];
+    // Końce kreski wystają spod panelu, więc jej kolor widać także po zaznaczeniu.
+    await palcem(page, { x: 40, y: cel.y }, { x: 200, y: cel.y }, { x: 350, y: cel.y });
+    const naKresceObok = [{ x: 55, y: cel.y }, { x: 340, y: cel.y }];
     await oczekujKoloru(page, CZARNY, naKresceObok);
     await zaznaczanie(page).tap();
 
