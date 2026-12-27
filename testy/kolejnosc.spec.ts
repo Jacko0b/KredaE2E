@@ -12,7 +12,6 @@ import {
   oczekujKoloru,
   oczekujPolaczenia,
   oczekujPustki,
-  pikselW,
   wlasciciel,
   zaproszona,
 } from "./dwie-osoby";
@@ -253,17 +252,10 @@ test("po „Pod spód”, nowej kresce i „Cofnij” obie osoby widzą tę sam�
   await oczekujKolorow([ola], [[CZARNA_Z_ZIELONA, ZIELONY]]);
 
   await cofnij(ola);
-  const przywrocone: [Punkt, Kolor][] = [
-    [CZARNA_Z_CZERWONA, CZERWONY],
-    [CZARNA_Z_ZIELONA, ZIELONY],
-  ];
-  await oczekujKolorow([ola, kuba], przywrocone);
-  // Czerwona i zielona mogły dostać to samo miejsce w kolejności. Która leży wyżej, jest dowolne, ale wszędzie tak samo.
-  const rozne = async () => String(await pikselW(ola, CZERWONA_Z_ZIELONA)) !== String(await pikselW(kuba, CZERWONA_Z_ZIELONA));
-  await expect.poll(rozne, "obie osoby widzą to samo skrzyżowanie").toBe(false);
-  const wyzej = (await pikselW(kuba, CZERWONA_Z_ZIELONA)) as Kolor;
+  // Zielona powstała po czerwonej i nie zajęła jej dawnego miejsca, więc leży nad nią.
+  await oczekujKolorow([ola, kuba], PO_NARYSOWANIU);
   await odswiez(ola, kuba);
-  await oczekujKolorow([ola, kuba], [...przywrocone, [CZERWONA_Z_ZIELONA, wyzej]]);
+  await oczekujKolorow([ola, kuba], PO_NARYSOWANIU);
 
   await wybierz(ola, "Zaznaczanie");
   await ola.mouse.click(NA_CZERWONEJ.x, NA_CZERWONEJ.y);
