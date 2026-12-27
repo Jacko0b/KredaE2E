@@ -15,8 +15,16 @@ krok() { # krok "nazwa" polecenie... : wypisuje wynik tylko wtedy, gdy coś jest
   local nazwa=$1 log start=$SECONDS; shift
   log=$(mktemp)
   if "$@" >"$log" 2>&1; then echo "OK    $nazwa ($((SECONDS - start)) s)"; rm -f "$log"; return 0; fi
-  echo "BŁĄD  $nazwa"; echo "----"; tail -c 5000 "$log"; echo "----"; rm -f "$log"
+  echo "BŁĄD  $nazwa"; echo "----"; tail -c 5000 "$log"; echo "----"
+  [ -z "${GITHUB_ACTIONS:-}" ] || adnotacja "$nazwa" "$(tail -c 3000 "$log")"
+  rm -f "$log"
   exit 1
+}
+
+adnotacja() { # adnotacja "tytuł" "treść": widać ją w podsumowaniu biegu na GitHubie bez pobierania całego dziennika
+  local tresc=$2
+  tresc=${tresc//'%'/%25}; tresc=${tresc//$'\r'/%0D}; tresc=${tresc//$'\n'/%0A}
+  echo "::error title=$1::$tresc"
 }
 
 paczki() { # npm ci tylko wtedy, gdy zmienił się package-lock.json

@@ -24,6 +24,7 @@ import { policzPiksele } from "./piksele";
 import { mierzKlatki, oczekujPlynnosci } from "./plynnosc";
 import { SERWER, sprzatajPoTestach } from "./serwer";
 import { otworzTablice, przeciagnij, przytrzymaj, type Punkt, wybierz } from "./tablica";
+import { zatrzymajZegar } from "./zegar";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -94,10 +95,6 @@ async function dwoje(browser: Browser) {
     await expect(obecnosc(page).getByRole("listitem")).toHaveCount(2);
   }
   return { ola: { ...ola, siec: siecOli }, kuba: { ...kuba, siec: siecKuby } };
-}
-
-async function zatrzymajZegar(page: Page) {
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
 }
 
 /** Kolor kółka Kuby w panelu osób. Kuba wszedł drugi, więc to nie jest domyślny kolor pierwszej osoby. */

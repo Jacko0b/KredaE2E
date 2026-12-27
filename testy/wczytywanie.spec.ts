@@ -8,6 +8,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { obecnosc, oczekujPolaczenia, pikselW, stan } from "./dwie-osoby";
 import { otworzPanel, otworzTablice, panelPrzyblizenia, panelRysowania, pasekNarzedzi, przeciagnij, type Punkt } from "./tablica";
 import { oczekujBrakuNachodzenia, oczekujWSrodku, ramka } from "./uklad";
+import { zatrzymajZegar } from "./zegar";
 
 const DOPISEK = "Wczytuję rysunek…";
 
@@ -52,11 +53,6 @@ async function przygotujPosrednika(page: Page) {
     },
     czekajNaWstrzymane: () => expect.poll(wstrzymaneKawalki, "wstrzymane kawałki").toBeGreaterThan(0),
   };
-}
-
-/** Od tej chwili czas na stronie płynie tylko przez `page.clock.runFor`, także po przeładowaniu. */
-async function zatrzymajZegar(page: Page) {
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
 }
 
 /** Zapamiętuje, czy dopisek choć przez chwilę był na stronie. */
@@ -151,6 +147,8 @@ for (const { width, height, widoczne } of OKNA) {
   });
 }
 
+const WIDOCZNE = 2; // tyle kawałków pokazuje okno 1280×720
+
 test("dopisek o wczytywaniu nie pojawia się, gdy widoczne kawałki przychodzą od razu, a brakuje tylko zapasu", async ({ page }) => {
   const byl = await sledzDopisek(page);
   const posrednik = await tablicaZKreska(page);
@@ -158,7 +156,7 @@ test("dopisek o wczytywaniu nie pojawia się, gdy widoczne kawałki przychodzą 
   posrednik.wstrzymaj();
   await page.reload();
   await oczekujPolaczenia(page);
-  await posrednik.oddajKawalki(2); // okno 1280×720 pokazuje dwa kawałki
+  await posrednik.oddajKawalki(WIDOCZNE);
   await oczekujKreski(page, { x: 225, y: 300 });
 
   await page.clock.runFor(1000);
@@ -175,7 +173,7 @@ test("na pustej tablicy z szybkim łączem dopisek o wczytywaniu się nie pojawi
   posrednik.wstrzymaj();
   await page.reload();
   await oczekujPolaczenia(page);
-  await posrednik.czekajNaWstrzymane();
+  await posrednik.oddajKawalki(WIDOCZNE); // serwer mógł jeszcze nie przysłać wszystkich, a zegar ma ruszyć dopiero po nich
   posrednik.oddajWszystko();
 
   await page.clock.runFor(1000);
