@@ -9,7 +9,7 @@ import { otworzTablice, panelPrzyblizenia as przyblizanie, pasekNarzedzi as pase
 import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
 const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Laser", "Obraz", "Tekst"];
-const DZIALAJACE = ["Łapka", "Rysowanie", "Gumka", "Laser"];
+const DZIALAJACE = ["Zaznaczanie", "Łapka", "Rysowanie", "Gumka", "Laser"];
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
 const ZOLTY = "rgb(255, 204, 0)";
 const SZARY = "rgb(242, 242, 242)";
@@ -218,7 +218,7 @@ test("aktywne narzędzie zostaje żółte z obwódką pod myszą i w czasie naci
 test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest widoczny", async ({ page }) => {
   await otworzTablice(page);
   // „Rysowanie” jest aktywne od wejścia, więc wybieramy je na końcu, po innym narzędziu.
-  for (const nazwa of ["Łapka", "Gumka", "Laser", "Rysowanie"]) {
+  for (const nazwa of ["Zaznaczanie", "Łapka", "Gumka", "Laser", "Rysowanie"]) {
     const przycisk = narzedzie(page, nazwa);
     await przejdzTabDo(page, przycisk);
     await expect(przycisk).not.toHaveCSS("outline-style", "none");
