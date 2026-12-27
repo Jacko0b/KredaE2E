@@ -4,7 +4,6 @@
  */
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
-  CZERWONY,
   kreskiNaSerwerze,
   oczekujKoloru,
   oczekujPolaczenia,
@@ -16,6 +15,7 @@ import {
 } from "./dwie-osoby";
 import { zamykajKartyPoTestach } from "./karta";
 import { HASLO, komenda, nowyNick } from "./konta";
+import { niezapisanaKreskaOli, zalogujWFormularzu } from "./niezapisana-kreska";
 import { przerwyWDolnymObrysie } from "./piksele";
 import { posrednik } from "./posrednik";
 import { sprzatajPoTestach } from "./serwer";
@@ -27,26 +27,6 @@ zamykajKartyPoTestach();
 // Każde konto liczy celowo powolny skrót hasła, a w każdym teście działają nawet dwie przeglądarki.
 test.describe.configure({ timeout: 90_000 });
 test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
-
-/** Ola zostawia na swojej tablicy kreskę, której serwer nie zna, a w jej przeglądarce loguje się potem Kuba. */
-async function niezapisanaKreskaOli(browser: Browser) {
-  let siec!: Awaited<ReturnType<typeof posrednik>>;
-  const ola = await wlasciciel(browser, {}, async (page) => (siec = await posrednik(page)));
-  const kuba = await zaproszona(browser, ola);
-  await oczekujPolaczenia(ola.page);
-  await wybierzWPanelu(ola.page, "Ołówek", "Czerwony");
-  siec.zerwijRozmowe();
-  await expect(stan(ola.page)).toContainText("Łączę ponownie…");
-  await narysuj(ola.page, 260);
-  await oczekujKoloru(ola.page, CZERWONY, naKresce(260));
-  return { ola, kuba, siec };
-}
-
-async function zalogujWFormularzu(page: Page, nick: string) {
-  await page.getByLabel("Nick").fill(nick);
-  await page.getByLabel("Hasło").fill(HASLO);
-  await page.getByRole("button", { name: "Zaloguj" }).click();
-}
 
 /** Na liście tablic wylogowuje obecną osobę i loguje inną. */
 async function zmienKonto(page: Page, nick: string) {
