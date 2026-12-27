@@ -58,16 +58,17 @@ async function pusc(page: Page) {
   await dwieKlatki(page);
 }
 
-/** Mediana czasu procesora strony (kod i malowanie) na jeden ruch, w milisekundach. Każdy ruch ma własną klatkę. */
+/**
+ * Mediany czasu procesora strony na jeden ruch, w milisekundach: samego kodu oraz kodu razem z malowaniem. Każdy ruch
+ * ma własną klatkę.
+ */
 async function pracaNaRuch(page: Page, od: number, doPunktu: number, wskaznik: Wskaznik) {
   const pomiar = await mierzKlatki(page);
   await cieniuj(page, od, doPunktu, 1, wskaznik);
   const { kod, malowanie } = await pomiar.zakoncz();
   expect(kod.length, "zmierzone klatki").toBeGreaterThan((doPunktu - od) * 0.9);
-  return kwantyl(
-    kod.map((ms, i) => ms + malowanie[i]),
-    0.5,
-  );
+  const razem = kod.map((ms, i) => ms + malowanie[i]);
+  return { kod: kwantyl(kod, 0.5), razem: kwantyl(razem, 0.5) };
 }
 
 for (const [nazwa, wskaznik] of [
@@ -84,10 +85,13 @@ for (const [nazwa, wskaznik] of [
     const koniec = await pracaNaRuch(page, 13_700, 14_000, wskaznik);
     await pusc(page);
 
-    // Przy stałej pracy na ruch różnica mediany sięga około 2 ms w obie strony od szumu pomiaru.
-    const opis = `ms na ruch: ${poczatek.toFixed(1)} na początku, ${koniec.toFixed(1)} przy 14 000 punktów`;
-    console.log(`${nazwa}: ${opis}`);
-    expect(koniec, opis).toBeLessThan(poczatek + 2.5);
+    const opis = (co: "kod" | "razem") =>
+      `${co}, ms na ruch: ${poczatek[co].toFixed(1)} na początku, ${koniec[co].toFixed(1)} przy 14 000 punktów`;
+    console.log(`${nazwa}: ${opis("kod")}; ${opis("razem")}`);
+    // Sam kod mierzy się równo. Malowanie szumi mocniej, więc razem z nim zapas jest większy, ale bez niego
+    // przeszłoby rysowanie, które w każdej klatce maluje całą kreskę.
+    expect.soft(koniec.kod, opis("kod")).toBeLessThan(poczatek.kod + 2);
+    expect.soft(koniec.razem, opis("razem")).toBeLessThan(poczatek.razem + 4);
   });
 }
 
