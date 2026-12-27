@@ -38,9 +38,9 @@ import {
 sprzatajPoTestach();
 zamykajKartyPoTestach();
 
-// Każde konto liczy celowo powolny skrót hasła.
+// Każde konto liczy celowo powolny skrót hasła. Nagrywanie śladu samo gubi klatki i psułoby pomiar płynności.
 test.describe.configure({ timeout: 90_000 });
-test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
+test.use({ actionTimeout: 15_000, navigationTimeout: 15_000, trace: "off" });
 
 const CZARNY: Kolor = [0, 0, 0];
 
