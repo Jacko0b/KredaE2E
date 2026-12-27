@@ -1,6 +1,6 @@
 /**
- * KRE-091: podążanie za widokiem osoby. KRE-115: w małym oknie włączenie podążania zwija listę osób. Tam, gdzie widok drugiej osoby ma być z góry znany, gra ją samo połączenie
- * WebSocket, a dwie przeglądarki tam, gdzie obie mają podążać.
+ * KRE-091: podążanie za widokiem osoby. KRE-115: w małym oknie włączenie podążania zwija listę osób. Tam, gdzie widok drugiej
+ * osoby ma być z góry znany, gra ją samo połączenie WebSocket, a dwie przeglądarki tam, gdzie obie mają podążać.
  *
  * Z projektu ekranu testy zakładają przełącznik „Podążaj za: nick” (aria-pressed) w wierszu osoby, przycisk
  * „Zakończ podążanie” przy zwiniętej liście i pole `za` (numer konta) w wiadomości `widok`, bez nowych data-testid.
