@@ -90,16 +90,17 @@ const miedzy = (a: Punkt, b: Punkt): Prostokat => ({
 
 /**
  * Widać dokładnie tę figurę: linia przechodzi przez środki boków, a prostokąt ma też rogi. Koło rogów nie ma.
- * W środku i kilka pikseli na zewnątrz od boków jest pusto.
+ * W środku i kilka pikseli na zewnątrz od linii o tej grubości jest pusto.
  */
-async function oczekujFigury(page: Page, figura: Figura, { x0, y0, x1, y1 }: Prostokat, kolor = CZARNY) {
+async function oczekujFigury(page: Page, figura: Figura, { x0, y0, x1, y1 }: Prostokat, kolor = CZARNY, grubosc = 3) {
   const x = Math.round((x0 + x1) / 2);
   const y = Math.round((y0 + y1) / 2);
   const boki = [{ x, y: y0 }, { x, y: y1 }, { x: x0, y }, { x: x1, y }];
   const rogi = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x0, y: y1 }, { x: x1, y: y1 }];
   await oczekujKoloru(page, kolor, figura === "Prostokąt" ? [...boki, ...rogi] : boki);
   if (figura === "Koło") await oczekujPustki(page, rogi);
-  await oczekujPustki(page, [{ x, y }, { x, y: y0 - 8 }, { x, y: y1 + 8 }, { x: x0 - 8, y }, { x: x1 + 8, y }]);
+  const obok = Math.ceil(grubosc / 2) + 6;
+  await oczekujPustki(page, [{ x, y }, { x, y: y0 - obok }, { x, y: y1 + obok }, { x: x0 - obok, y }, { x: x1 + obok, y }]);
 }
 
 /** Wszystko narysowane we fragmencie okna zajmuje dokładnie obrys o takim środku linii. */
@@ -395,7 +396,7 @@ test.describe("dotykiem", () => {
 
     const podnies = await prowadzPen(page, [{ x: 200, y: 200 }, { x: 300, y: 260 }, { x: 400, y: 320 }], () => 0.1);
     await podnies();
-    await oczekujFigury(page, "Prostokąt", { x0: 200, y0: 200, x1: 400, y1: 320 });
+    await oczekujFigury(page, "Prostokąt", { x0: 200, y0: 200, x1: 400, y1: 320 }, CZARNY, 20);
     await expect.poll(async () => Math.abs((await przekroj(page, { x: 300, y: 200 }, 20)).grubosc - 20)).toBeLessThan(2);
 
     const sesja = await page.context().newCDPSession(page);
@@ -403,7 +404,7 @@ test.describe("dotykiem", () => {
     await dotyk(sesja, "touchMove", { x: 700, y: 260, id: 1 });
     await dotyk(sesja, "touchMove", { x: 600, y: 200, id: 1 });
     await dotyk(sesja, "touchEnd");
-    await oczekujFigury(page, "Prostokąt", { x0: 600, y0: 200, x1: 800, y1: 320 });
+    await oczekujFigury(page, "Prostokąt", { x0: 600, y0: 200, x1: 800, y1: 320 }, CZARNY, 20);
 
     await dotyk(sesja, "touchStart", { x: 300, y: 420, id: 1 });
     await dotyk(sesja, "touchMove", { x: 500, y: 540, id: 1 });
