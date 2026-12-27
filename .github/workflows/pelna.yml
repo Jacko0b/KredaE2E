@@ -1,7 +1,7 @@
 # Pełne testy całości na czystym komputerze: bramka, znane luki w bibliotekach i start przez docker compose.
 name: Pełne testy
-# Bramka i luki sprawdzają gałąź, z której je uruchomiono: musi istnieć we wszystkich czterech repo. Compose bierze „rozwoj”.
 # Uruchamia je maszyna po każdym scaleniu, gdy zmiany są już we wszystkich czterech repo.
+# Bramka i luki sprawdzają gałąź, z której je uruchomiono: musi istnieć we wszystkich czterech repo. Compose bierze „rozwoj”.
 on:
   workflow_dispatch:
 permissions: { contents: read }
