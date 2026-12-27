@@ -1,4 +1,4 @@
-/** Pośrednik WebSocketu między stroną a serwerem dla testów, które odcinają sieć, uciszają łącze albo gubią potwierdzenie. */
+/** Pośrednik WebSocketu dla testów, które odcinają sieć, uciszają łącze albo gubią potwierdzenie. */
 import type { Page, WebSocketRoute } from "@playwright/test";
 
 /**
