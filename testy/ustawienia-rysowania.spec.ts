@@ -511,9 +511,9 @@ test("biały i żółty pasek mają obwódkę na aktywnym i nieaktywnym „Rysow
 });
 
 for (const [width, height, szerokoscPaska, wysokoscPaska] of [
-  [390, 844, 336, 60],
-  [820, 1180, 60, 336],
-  [1440, 900, 60, 336],
+  [390, 844, 356, 60],
+  [820, 1180, 60, 382],
+  [1440, 900, 60, 382],
 ]) {
   test(`w oknie ${width}×${height} pasek koloru nie powiększa przycisku ani paska narzędzi`, async ({ page }) => {
     await page.setViewportSize({ width, height });
