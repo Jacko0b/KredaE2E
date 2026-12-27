@@ -69,12 +69,12 @@ export async function zapytaj(page: Page, metoda: string, adres: string, tresc?:
   return odp.status === 204 ? null : JSON.parse(odp.tresc);
 }
 
-export type Miejsce = { adres?: string; dane?: string };
+export type Miejsce = { adres?: string; dane?: string; nick?: string };
 
 /** Nowa przeglądarka z zalogowaną osobą. `przygotuj` może ją podsłuchać, zanim otworzy tablicę. */
-export async function osobaWPrzegladarce(browser: Browser, { adres = SERWER, dane }: Miejsce = {}) {
+export async function osobaWPrzegladarce(browser: Browser, { adres = SERWER, dane, nick: chciany }: Miejsce = {}) {
   const page = await nowaPrzegladarka(browser, { baseURL: adres });
-  const nick = await zalogujPrzegladarke(page, adres, dane);
+  const nick = await zalogujPrzegladarke(page, adres, dane, chciany);
   return { page, nick };
 }
 
