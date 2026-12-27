@@ -1,16 +1,19 @@
 /**
  * Wspólne dla testów z kilkoma przeglądarkami na jednej tablicy: zaproszone osoby, stan połączenia, rozłączenie przez
- * serwer i kolor w punkcie ekranu.
+ * serwer, kolor w punkcie ekranu i kreski zapisane na serwerze.
  */
 import { type Browser, expect, type Page } from "@playwright/test";
 import { Karta } from "./karta";
-import { nowaOsoba, nowaTablica, zalogujPrzegladarke, zapytajSerwer, zapytajZeStrony } from "./konta";
+import { CIASTECZKO, nowaOsoba, nowaTablica, zalogujPrzegladarke, zapytajSerwer, zapytajZeStrony } from "./konta";
 import { policzPiksele } from "./piksele";
 import { nowaPrzegladarka, SERWER } from "./serwer";
 import { otworzTablice, type Punkt } from "./tablica";
 
 export type Kolor = [number, number, number];
 export const CZERWONY: Kolor = [255, 0, 0];
+export const NIEBIESKI: Kolor = [0, 0, 255];
+// Zakreślacz o kryciu 40% na białym. Kreska narysowana dwa razy byłaby wyraźnie ciemniejsza.
+export const ZOLTY: Kolor = [255, 238, 153];
 
 export const pikselW = (page: Page, { x, y }: Punkt) =>
   policzPiksele(page, { x, y, width: 1, height: 1 }, ({ data }) => [...data.slice(0, 3)]);
@@ -73,6 +76,18 @@ export async function zapytaj(page: Page, metoda: string, adres: string, tresc?:
   const odp = await zapytajZeStrony(page, metoda, adres, tresc && JSON.stringify(tresc));
   if (!odp.ok) throw new Error(`${metoda} ${adres}: ${odp.status}`);
   return odp.status === 204 ? null : JSON.parse(odp.tresc);
+}
+
+/** Identyfikatory kresek, które serwer ma w okolicy rysunku, odczytane tak, jak czyta je nowa karta. */
+export async function kreskiNaSerwerze(page: Page, id: string): Promise<string[]> {
+  const ciasteczko = (await page.context().cookies()).find((c) => c.name === CIASTECZKO)!;
+  const karta = await Karta.otworz({ adres: SERWER, tablica: id }, { cookie: `${CIASTECZKO}=${ciasteczko.value}` });
+  const kreski: string[] = [];
+  // Po kolei, bo nowa prośba zastępuje poprzednią.
+  for (const kawalek of [0, 1].flatMap((x) => [0, 1].map((y) => ({ x, y })))) {
+    kreski.push(...(await karta.wczytajCaly(kawalek)));
+  }
+  return [...new Set(kreski)];
 }
 
 export type Miejsce = { adres?: string; dane?: string; nick?: string };
