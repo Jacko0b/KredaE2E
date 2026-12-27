@@ -1,6 +1,6 @@
 /**
  * Wspólne dla testów, które działają jako zalogowana osoba: zakładanie kont komendą, logowanie przez API
- * i w przeglądarce, żądania z wnętrza strony oraz tworzenie i otwieranie tablic.
+ * i w przeglądarce, żądania z wnętrza strony oraz tworzenie, zapełnianie osobami i otwieranie tablic.
  */
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -87,6 +87,29 @@ export async function utworzTablice(adres: string, cookie: string, origin = adre
   const id: unknown = await odp.json();
   expect(id).toEqual(expect.stringMatching(UUID));
   return id as string;
+}
+
+async function postJSON(adres: string, sciezka: string, cookie: string, tresc: object) {
+  const odp = await fetch(`${adres}${sciezka}`, {
+    method: "POST",
+    headers: { Origin: adres, Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(tresc),
+  });
+  expect(odp.ok, `POST ${sciezka}: ${odp.status}`).toBe(true);
+  return odp.json();
+}
+
+// Nowa tablica z tyloma osobami, ile trzeba. Pierwsza jest właścicielem.
+export async function tablicaZOsobami(ile: number, adres = SERWER, dane = process.env.KREDA_DANE) {
+  const osoby = await Promise.all(Array.from({ length: ile }, () => nowaOsoba(adres, { dane })));
+  const [wlasciciel, ...goscie] = osoby;
+  const tablica = await utworzTablice(adres, wlasciciel.cookie);
+  if (goscie.length > 0) {
+    const zaproszenia = `/api/tablice/${tablica}/zaproszenia`;
+    const { klucz } = await postJSON(adres, zaproszenia, wlasciciel.cookie, { osoby: goscie.length });
+    for (const gosc of goscie) await postJSON(adres, "/api/dolaczenie", gosc.cookie, { klucz });
+  }
+  return { miejsce: { adres, tablica }, osoby };
 }
 
 export async function status(adres: string, id: string, cookie: string): Promise<number> {

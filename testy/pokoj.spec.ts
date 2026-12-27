@@ -18,7 +18,7 @@ import {
   type Miejsce,
   zamykajKartyPoTestach,
 } from "./karta";
-import { nowaOsoba, utworzTablice } from "./konta";
+import { nowaOsoba, tablicaZOsobami, utworzTablice } from "./konta";
 import { katalogTymczasowy, KORZEN, SERWER, sprzatajPoTestach, uruchom, zakoncz, zakonczony } from "./serwer";
 
 sprzatajPoTestach();
@@ -40,19 +40,6 @@ async function zapytaj(adres: string, metoda: string, sciezka: string, osoba: Os
   });
   expect(odp.ok, `${metoda} ${sciezka}: ${odp.status}`).toBe(true);
   return odp.status === 204 ? undefined : odp.json();
-}
-
-// Nowa tablica z tyloma osobami, ile trzeba. Pierwsza jest właścicielem.
-async function tablicaZOsobami(ile: number, adres = SERWER, dane = process.env.KREDA_DANE) {
-  const osoby = await Promise.all(Array.from({ length: ile }, () => nowaOsoba(adres, { dane })));
-  const [wlasciciel, ...goscie] = osoby;
-  const tablica = await utworzTablice(adres, wlasciciel.cookie);
-  if (goscie.length > 0) {
-    const sciezka = `/api/tablice/${tablica}/zaproszenia`;
-    const { klucz } = await zapytaj(adres, "POST", sciezka, wlasciciel, { osoby: goscie.length });
-    for (const gosc of goscie) await zapytaj(adres, "POST", "/api/dolaczenie", gosc, { klucz });
-  }
-  return { miejsce: { adres, tablica }, osoby };
 }
 
 const otworzKarty = (miejsce: Miejsce, osoby: Osoba[]) => Promise.all(osoby.map((o) => Karta.otworz(miejsce, o)));
