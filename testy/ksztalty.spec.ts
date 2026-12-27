@@ -19,7 +19,16 @@ import {
 } from "./dwie-osoby";
 import { dodaj, idElementow, Karta, zamykajKartyPoTestach } from "./karta";
 import { tablicaZOsobami } from "./konta";
-import { farba, POLE, type Prostokat, type Wycinek } from "./piksele";
+import {
+  oczekujObrysu,
+  otworzPanelKsztaltow,
+  panelKsztaltow,
+  przyciskKsztaltow,
+  wybierzKsztalt,
+  wyslaneZmiany,
+  zamknijPanelKsztaltow,
+} from "./ksztalty";
+import { farba, type Prostokat, type Wycinek } from "./piksele";
 import { oczekujBezRamki, oczekujRamki } from "./ramka-zaznaczenia";
 import { sprzatajPoTestach } from "./serwer";
 import {
@@ -52,28 +61,7 @@ const DO_UCHWYTU = 7;
 type Figura = "Prostokąt" | "Koło";
 const FIGURY: Figura[] = ["Prostokąt", "Koło"];
 
-const przyciskKsztaltow = (page: Page) => pasekNarzedzi(page).getByRole("button", { name: "Kształty", exact: true });
-const panelKsztaltow = (page: Page) => page.getByRole("group", { name: "Rodzaj i wygląd kształtu" });
 const cofnij = (page: Page) => page.getByRole("button", { name: "Cofnij", exact: true });
-
-async function otworzPanelKsztaltow(page: Page) {
-  await przyciskKsztaltow(page).click();
-  await expect(panelKsztaltow(page)).toBeVisible();
-}
-
-async function zamknijPanelKsztaltow(page: Page) {
-  await page.keyboard.press("Escape");
-  await expect(panelKsztaltow(page)).toBeHidden();
-  await dwieKlatki(page);
-}
-
-async function wybierzKsztalt(page: Page, figura: Figura) {
-  await otworzPanelKsztaltow(page);
-  const przycisk = panelKsztaltow(page).getByRole("button", { name: figura, exact: true });
-  await przycisk.click();
-  await expect(przycisk).toHaveAttribute("aria-pressed", "true");
-  await zamknijPanelKsztaltow(page);
-}
 
 async function tablica(page: Page) {
   await otworzTablice(page);
@@ -101,32 +89,6 @@ async function oczekujFigury(page: Page, figura: Figura, { x0, y0, x1, y1 }: Pro
   if (figura === "Koło") await oczekujPustki(page, rogi);
   const obok = Math.ceil(grubosc / 2) + 6;
   await oczekujPustki(page, [{ x, y }, { x, y: y0 - obok }, { x, y: y1 + obok }, { x: x0 - obok, y }, { x: x1 + obok, y }]);
-}
-
-/** Wszystko narysowane we fragmencie okna zajmuje dokładnie obrys o takim środku linii. */
-async function oczekujObrysu(page: Page, { x0, y0, x1, y1 }: Prostokat, opis: string, wycinek: Wycinek = POLE) {
-  await expect
-    .poll(async () => {
-      const jest = await farba(page, wycinek);
-      if (!jest) return "pusto";
-      const bledy = [jest.x0 - x0, jest.y0 - y0, jest.x1 - x1, jest.y1 - y1];
-      return bledy.every((b) => Math.abs(b) <= 4) ? "zgodny" : `różni się o: ${bledy.join(", ")}`;
-    }, opis)
-    .toBe("zgodny");
-}
-
-/** Listy zmian, które strona wysłała do serwera. Wywołaj przed otwarciem tablicy. */
-function wyslaneZmiany(page: Page) {
-  const zmiany: { zmiany: { operacja: string; element?: { rodzaj: string } }[] }[] = [];
-  const inne: string[] = [];
-  page.on("websocket", (ws) => {
-    ws.on("framesent", ({ payload }) => {
-      const wiadomosc = JSON.parse(payload.toString());
-      if (wiadomosc.typ === "zmiana") zmiany.push(wiadomosc);
-      else inne.push(wiadomosc.typ);
-    });
-  });
-  return { zmiany, inne };
 }
 
 for (const figura of FIGURY) {
