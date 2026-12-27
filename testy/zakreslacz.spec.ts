@@ -241,6 +241,7 @@ async function narysujDlugaKreske(page: Page) {
 }
 
 test("bardzo długa kreska zakreślacza nie ma ciemniejszego miejsca", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 720 }); // w węższym oknie lista osób zasłania koniec kreski
   await otworzTablice(page);
   await wybierzWPanelu(page, "Zakreślacz");
   await narysujDlugaKreske(page);

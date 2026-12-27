@@ -15,8 +15,9 @@ sprzatajPoTestach();
 test.describe.configure({ timeout: 90_000 });
 test.use({ actionTimeout: 15_000, navigationTimeout: 15_000 });
 
-// 30 znaków, czyli najwięcej. Losowa końcówka: nick jest wolny w bazie.
-const dlugiNick = () => `Wlasciciel-z-dlugim-nick-${randomUUID().slice(0, 5)}`;
+// 30 znaków, czyli najwięcej, z szerokimi literami, żeby nie zmieściły się także na szerokiej liście. Losowa końcówka:
+// nick jest wolny w bazie.
+const dlugiNick = () => `${"W".repeat(25)}${randomUUID().slice(0, 5)}`;
 
 async function naNowejTablicy(page: Page, nick: string) {
   await zalogujPrzegladarke(page, SERWER, process.env.KREDA_DANE, nick);
