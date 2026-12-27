@@ -1,10 +1,11 @@
 # Pełne testy całości na czystym komputerze: bramka, znane luki w bibliotekach i start przez docker compose.
 name: Pełne testy
+# Bramka i luki sprawdzają gałąź, z której je uruchomiono: musi istnieć we wszystkich czterech repo. Compose bierze „rozwoj”.
 # Uruchamia je maszyna po każdym scaleniu, gdy zmiany są już we wszystkich czterech repo.
 on:
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: "pelna-${{ github.repository }}", cancel-in-progress: true }
+concurrency: { group: "pelna-${{ github.ref }}", cancel-in-progress: true }
 
 jobs:
   testy:
@@ -16,7 +17,7 @@ jobs:
       - name: Pobierz cztery repo
         run: |
           for r in KredaClient KredaServer KredaEnvironment KredaE2E; do
-            git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/$r.git"
+            git clone -q --branch "$GITHUB_REF_NAME" "https://github.com/${{ github.repository_owner }}/$r.git"
           done
       - uses: actions/setup-go@v5
         with: { go-version: "1.27.5", cache: false }
@@ -35,7 +36,7 @@ jobs:
       - name: Pobierz repo z bibliotekami
         run: |
           for r in KredaClient KredaServer KredaE2E; do
-            git clone -q --branch rozwoj "https://github.com/${{ github.repository_owner }}/$r.git"
+            git clone -q --branch "$GITHUB_REF_NAME" "https://github.com/${{ github.repository_owner }}/$r.git"
           done
       - uses: actions/setup-go@v5
         with: { go-version: "1.27.5", cache: false }
