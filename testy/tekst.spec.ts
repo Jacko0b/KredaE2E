@@ -378,6 +378,61 @@ test("edytor i czcionka wczytują się dopiero po wybraniu „Tekst”, a kod po
   await expect.poll(() => pobrane.some((p) => /\.woff2$/.test(p)), "czcionka z własnego adresu").toBe(true);
 });
 
+test.describe("kliknięcie przed końcem wczytywania edytora", () => {
+  /** Klika w tablicę, zanim przyjdzie kod edytora. Oddaje funkcję, która go wpuszcza i czeka, aż zadziała. */
+  async function kliknijZaWczesnie(page: Page) {
+    await tablica(page);
+    let wpusc!: () => void;
+    const wolno = new Promise<void>((gotowe) => { wpusc = gotowe; });
+    await page.route("**/*.js", async (trasa) => {
+      await wolno;
+      await trasa.continue();
+    });
+    const prosba = page.waitForRequest("**/*.js");
+    await wybierzTekst(page);
+    const edytor = (await prosba).url();
+    await page.mouse.click(START.x, START.y);
+    await expect(pole(page)).toBeHidden();
+    return async () => {
+      wpusc();
+      await page.evaluate(async (adres) => void (await import(adres)), edytor);
+      await page.waitForFunction(() => document.fonts.size > 0); // pole czeka też na czcionkę
+      await dwieKlatki(page);
+    };
+  }
+
+  test("otwiera pole, gdy edytor się wczyta", async ({ page }) => {
+    const wczytaj = await kliknijZaWczesnie(page);
+    await wczytaj();
+    await expect(pole(page)).toBeFocused();
+  });
+
+  test("nie zabiera fokusu nazwie, którą osoba zaczęła w tym czasie zmieniać", async ({ page }) => {
+    const wczytaj = await kliknijZaWczesnie(page);
+    const nazwa = page.getByRole("textbox", { name: "Nazwa tablicy" });
+    await page.getByTitle("Zmień nazwę").click();
+    await page.keyboard.type("Now");
+    await wczytaj();
+    await expect(nazwa).toBeFocused();
+    await page.keyboard.type("a");
+    await expect(nazwa).toHaveValue("Nowa");
+    await expect(pole(page)).toHaveCount(0);
+  });
+
+  test("nie otwiera pola pod oknem „Zaproś”, a następne kliknięcie otwiera jedno", async ({ page }) => {
+    const wczytaj = await kliknijZaWczesnie(page);
+    await page.getByRole("button", { name: "Zaproś", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await wczytaj();
+    await expect(pole(page)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await page.mouse.click(START.x, START.y);
+    await expect(pole(page)).toBeFocused();
+    await expect(pole(page)).toHaveCount(1);
+  });
+});
+
 test.describe("na telefonie", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
