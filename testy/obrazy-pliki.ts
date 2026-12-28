@@ -70,11 +70,16 @@ export function gifOWymiarach(szerokosc: number, wysokosc: number): Buffer {
   return plik;
 }
 
+/** Szerokość i długość geograficzna w bloku EXIF z miejscem: po tych bajtach widać, czy miejsce zostało w pliku. */
+export const WSPOLRZEDNE = Buffer.from(
+  new Uint32Array([52, 1, 13, 1, 48, 1, 21, 1, 0, 1, 36, 1]).buffer, // ułamki licznik/mianownik, najmłodszy bajt pierwszy
+);
+
 /**
- * Blok EXIF (nagłówek TIFF i katalogi). Z miejscem ma katalog GPS z szerokością i długością geograficzną, a bez niego
- * tylko obrót zdjęcia.
+ * Blok EXIF (nagłówek TIFF i katalogi). Z miejscem ma katalog GPS z szerokością i długością geograficzną. `obrot` to pole
+ * obrotu zdjęcia: 6 znaczy, że do pokazania trzeba je obrócić o ćwierć obrotu w prawo.
  */
-function exif(zMiejscem: boolean, duzyKoniec = false): Buffer {
+function exif(zMiejscem: boolean, duzyKoniec = false, obrot: number | null = zMiejscem ? null : 6): Buffer {
   const liczba = (bajty: 2 | 4, n: number) => {
     const b = Buffer.alloc(bajty);
     if (duzyKoniec) b.writeUIntBE(n, 0, bajty);
@@ -85,27 +90,53 @@ function exif(zMiejscem: boolean, duzyKoniec = false): Buffer {
     Buffer.concat([liczba(2, znacznik), liczba(2, typ), liczba(4, ile), wartosc, Buffer.alloc(4 - wartosc.length)]);
   const naglowek = Buffer.concat([Buffer.from(duzyKoniec ? "MM" : "II"), liczba(2, 42), liczba(4, 8)]);
   const koniec = liczba(4, 0);
-  if (!zMiejscem) return Buffer.concat([naglowek, liczba(2, 1), wpis(0x0112, 3, 1, liczba(2, 6)), koniec]);
+  const pola = obrot === null ? [] : [wpis(0x0112, 3, 1, liczba(2, obrot))];
+  if (!zMiejscem) return Buffer.concat([naglowek, liczba(2, pola.length), ...pola, koniec]);
 
-  // Katalog główny zaczyna się w bajcie 8 i ma 18 bajtów, katalog GPS w 26 i ma 54, a po nim są ułamki.
-  const glowny = Buffer.concat([liczba(2, 1), wpis(0x8825, 4, 1, liczba(4, 26)), koniec]);
+  // Katalog główny zaczyna się w bajcie 8, a za nim leży katalog GPS (54 bajty) i ułamki.
+  const gdzieGps = 8 + 2 + 12 * (pola.length + 1) + 4;
+  const gdzieUlamki = gdzieGps + 54;
+  const glowny = Buffer.concat([liczba(2, pola.length + 1), ...pola, wpis(0x8825, 4, 1, liczba(4, gdzieGps)), koniec]);
   const gps = Buffer.concat([
     liczba(2, 4),
     wpis(1, 2, 2, Buffer.from("N\0")),
-    wpis(2, 5, 3, liczba(4, 80)),
+    wpis(2, 5, 3, liczba(4, gdzieUlamki)),
     wpis(3, 2, 2, Buffer.from("E\0")),
-    wpis(4, 5, 3, liczba(4, 104)),
+    wpis(4, 5, 3, liczba(4, gdzieUlamki + 24)),
     koniec,
   ]);
   const stopnie = [52, 13, 48, 21, 0, 36].flatMap((n) => [liczba(4, n), liczba(4, 1)]);
   return Buffer.concat([naglowek, glowny, gps, ...stopnie]);
 }
 
-export function jpegZExif(zMiejscem: boolean): Buffer {
-  const tresc = Buffer.concat([Buffer.from("Exif\0\0"), exif(zMiejscem)]);
+/** Wstawia blok EXIF na początek pliku JPEG. */
+function zBlokiem(jpeg: Buffer, blok: Buffer): Buffer {
+  const tresc = Buffer.concat([Buffer.from("Exif\0\0"), blok]);
   const dlugosc = Buffer.alloc(2);
   dlugosc.writeUInt16BE(tresc.length + 2);
-  return Buffer.concat([JPEG.subarray(0, 2), Buffer.from("ffe1", "hex"), dlugosc, tresc, JPEG.subarray(2)]);
+  return Buffer.concat([jpeg.subarray(0, 2), Buffer.from("ffe1", "hex"), dlugosc, tresc, jpeg.subarray(2)]);
+}
+
+export const jpegZExif = (zMiejscem: boolean) => zBlokiem(JPEG, exif(zMiejscem));
+
+/** Jak z telefonu trzymanego pionowo: piksele leżą na boku, obrót jest w EXIF, a obok niego miejsce zrobienia. */
+export const zdjecieZTelefonu = (jpeg: Buffer) => zBlokiem(jpeg, exif(true, false, 6));
+
+/** GIF o dwóch klatkach: czerwony i niebieski piksel w lewym górnym rogu. */
+export function animowanyGif(szerokosc: number, wysokosc: number): Buffer {
+  const klatka = (kolor: 0 | 1) =>
+    // Opóźnienie, opis obrazu 1×1 i dane LZW z jednym pikselem.
+    Buffer.from([0x21, 0xf9, 4, 0, 10, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, kolor ? 0x4c : 0x44, 1, 0]);
+  const plik = Buffer.concat([
+    Buffer.from("GIF89a"),
+    Buffer.from([0, 0, 0, 0, 0x80, 0, 0, 255, 0, 0, 0, 0, 255]),
+    klatka(0),
+    klatka(1),
+    Buffer.from(";"),
+  ]);
+  plik.writeUInt16LE(szerokosc, 6);
+  plik.writeUInt16LE(wysokosc, 8);
+  return plik;
 }
 
 export const pngZExif = (zMiejscem: boolean) => png(3, 2, kawalekPng("eXIf", exif(zMiejscem, true)));
