@@ -11,6 +11,7 @@ import { CIASTECZKO } from "./konta";
 import { GIF, jpegZExif, kolorowyPng, skrot } from "./obrazy-pliki";
 import { policzPiksele, POLE, type Prostokat, type Wycinek } from "./piksele";
 import { mierzKlatki, oczekujPlynnosci } from "./plynnosc";
+import { obrazDoSchowka } from "./schowek";
 import { SERWER, sprzatajPoTestach } from "./serwer";
 import { dwieKlatki, otworzTablice, przeciagnij, przyciskObrazu, type Punkt, wybierz, wybierzObraz } from "./tablica";
 
@@ -112,15 +113,6 @@ function wysylaneZmiany(page: Page) {
   return zmiany;
 }
 
-/** Wkłada obraz do schowka systemu, jak zrobiłby to inny program. */
-async function doSchowka(page: Page, kolor: Kolor) {
-  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.evaluate(async (dane) => {
-    const bajty = Uint8Array.from(atob(dane), (znak) => znak.charCodeAt(0));
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([bajty], { type: "image/png" }) })]);
-  }, kolorowyPng(200, 100, kolor).toString("base64"));
-}
-
 /** Przeciąga plik nad stronę w punkt i go upuszcza. */
 async function upusc(page: Page, punkt: Punkt, kolor: Kolor) {
   const przeciagane = await page.evaluateHandle((dane) => {
@@ -161,7 +153,7 @@ test("przycisk, przeciągnięcie i wklejenie dają obraz na środku widoku, a w 
       nazwa: "wklejenie",
       kolor: NIEBIESKI,
       async dodajObraz() {
-        await doSchowka(page, NIEBIESKI);
+        await obrazDoSchowka(page, NIEBIESKI);
         await page.keyboard.press("Control+v");
       },
     },
@@ -338,7 +330,7 @@ test("po skopiowaniu kresek Ctrl+V wkleja kreski, a obraz skopiowany później w
   await wybierz(page, "Ołówek");
   await przeciagnij(page, { x: 250, y: 150 }, { x: 450, y: 150 });
   // W schowku systemu leży obraz sprzed kopiowania kresek.
-  await doSchowka(page, ZIELONY);
+  await obrazDoSchowka(page, ZIELONY);
   await wybierz(page, "Zaznaczanie");
   await page.mouse.click(350, 150);
   await expect(zaznaczenie(page)).toBeVisible();
@@ -348,7 +340,7 @@ test("po skopiowaniu kresek Ctrl+V wkleja kreski, a obraz skopiowany później w
   await expect.poll(() => obszarKoloru(page, CZARNY, KOPIA), "wklejona kreska").not.toBeNull();
   await oczekujBrakuKoloru(page, ZIELONY, "starszy obraz nie jest wklejany");
 
-  await doSchowka(page, ZIELONY);
+  await obrazDoSchowka(page, ZIELONY);
   const przed = zmiany.length;
   await page.keyboard.press("Control+v");
   await oczekujProstokata(page, ZIELONY, NA_SRODKU, "wklejony obraz");

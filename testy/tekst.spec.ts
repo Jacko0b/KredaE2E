@@ -11,12 +11,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { bezKursorow, kreskiNaSerwerze, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
+import { bezKursorow, type Kolor, kreskiNaSerwerze, oczekujKoloru, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
 import { dodaj, idElementow, Karta, zamykajKartyPoTestach } from "./karta";
 import { tablicaZOsobami } from "./konta";
 import { wyslaneZmiany } from "./ksztalty";
 import { farba, policzPiksele, POLE, type Prostokat } from "./piksele";
 import { ramkaZaznaczenia } from "./ramka-zaznaczenia";
+import { obrazDoSchowka } from "./schowek";
 import { sprzatajPoTestach, STRONA } from "./serwer";
 import { dokrecDo, dwieKlatki, otworzTablice, pasekNarzedzi, przeciagnij, type Punkt, wybierz } from "./tablica";
 import { ramka } from "./uklad";
@@ -314,6 +315,23 @@ test("tekst z polskimi znakami i emoji da się zaznaczyć, przesunąć, powieli�
   await wybierz(ola, "Gumka");
   await przeciagnij(ola, { x: START.x + 130, y: START.y + 50 }, { x: START.x + 130, y: START.y + 180 });
   await expect.poll(() => farba(kuba), "oba teksty zmazane").toBeNull();
+});
+
+test("wklejenie w trakcie pisania wstawia do pola sam tekst, a poza polem to samo wklejenie dodaje obraz", async ({ page }) => {
+  const ZIELONY: Kolor = [0, 160, 60];
+  const wyslane = wyslaneZmiany(page);
+  await tablica(page);
+  await obrazDoSchowka(page, ZIELONY, " ma kota");
+  await wybierzTekst(page);
+  await napisz(page, START, "Ala");
+  await page.keyboard.press("Control+v");
+  await expect.poll(() => tresc(page)).toBe("Ala ma kota");
+
+  await zakoncz(page);
+  await page.keyboard.press("Control+v");
+  await oczekujKoloru(page, ZIELONY, [{ x: 640, y: 360 }]);
+  // Obrazy dodają się po kolei, więc ten z pola byłby tu pierwszy.
+  await expect.poll(() => wyslane.zmiany.flatMap(({ zmiany }) => zmiany.map((z) => z.element?.rodzaj))).toEqual(["tekst", "obraz"]);
 });
 
 test("serwer przyjmuje tekst w podanych zakresach i odrzuca pozostałe", async () => {
