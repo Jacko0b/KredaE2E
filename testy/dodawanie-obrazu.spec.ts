@@ -12,7 +12,7 @@ import { GIF, jpegZExif, kolorowyPng, skrot } from "./obrazy-pliki";
 import { policzPiksele, POLE, type Prostokat, type Wycinek } from "./piksele";
 import { mierzKlatki, oczekujPlynnosci } from "./plynnosc";
 import { SERWER, sprzatajPoTestach } from "./serwer";
-import { dwieKlatki, otworzTablice, przeciagnij, type Punkt, wybierz } from "./tablica";
+import { dwieKlatki, otworzTablice, przeciagnij, przyciskObrazu, type Punkt, wybierz, wybierzObraz } from "./tablica";
 
 sprzatajPoTestach();
 zamykajKartyPoTestach();
@@ -36,16 +36,9 @@ const ADRES_OBRAZU = /\/api\/tablice\/[^/]+\/obrazy\//;
 const plik = (buffer: Buffer, name = "obraz.png", mimeType = "image/png") => ({ name, mimeType, buffer });
 const obraz = (kolor: Kolor, szerokosc = 200, wysokosc = 100) => plik(kolorowyPng(szerokosc, wysokosc, kolor));
 
-const przyciskObraz = (page: Page) => page.getByRole("button", { name: "Obraz", exact: true });
 const zaznaczenie = (page: Page) => page.getByRole("group", { name: "Zaznaczenie", exact: true });
 const postep = (page: Page) => page.getByRole("progressbar", { name: "Wysyłanie obrazu" });
 const cofnij = (page: Page) => page.getByRole("button", { name: "Cofnij", exact: true }).click();
-
-async function wybierzPlik(page: Page, wybrany: ReturnType<typeof plik>, nacisnij = () => przyciskObraz(page).click()) {
-  await expect(przyciskObraz(page), "przycisk „Obraz” jest czynny").toBeEnabled();
-  const [okno] = await Promise.all([page.waitForEvent("filechooser"), nacisnij()]);
-  await okno.setFiles(wybrany);
-}
 
 /**
  * Prostokąt wokół pikseli w danym kolorze, we współrzędnych okna, i ich liczba, albo `null`, gdy takich nie ma. Domyślnie
@@ -161,7 +154,7 @@ test("przycisk, przeciągnięcie i wklejenie dają obraz na środku widoku, a w 
   const zmiany = wysylaneZmiany(page);
   await mojaTablica(page);
   const sposoby = [
-    { nazwa: "przycisk", kolor: ZIELONY, dodajObraz: () => wybierzPlik(page, obraz(ZIELONY)) },
+    { nazwa: "przycisk", kolor: ZIELONY, dodajObraz: () => wybierzObraz(page, obraz(ZIELONY)) },
     // Upuszczony daleko od środka, na pasku nagłówka.
     { nazwa: "przeciągnięcie", kolor: FIOLETOWY, dodajObraz: () => upusc(page, { x: 200, y: 30 }, FIOLETOWY) },
     {
@@ -196,7 +189,7 @@ test("przycisk, przeciągnięcie i wklejenie dają obraz na środku widoku, a w 
   }
 
   // Duży obraz zajmuje najwyżej 60% widoku (768×432) i zachowuje proporcje.
-  await wybierzPlik(page, obraz(ZIELONY, 2000, 1000));
+  await wybierzObraz(page, obraz(ZIELONY, 2000, 1000));
   await oczekujProstokata(page, ZIELONY, { x0: 256, y0: 168, x1: 1024, y1: 552 }, "duży obraz mieści się na ekranie");
 });
 
@@ -223,7 +216,7 @@ test("druga osoba pobiera obraz dopiero w widoku, do tego czasu widzi szare pole
   await kuba.mouse.wheel(800, 0);
   await dwieKlatki(kuba);
 
-  await wybierzPlik(ola, obraz(ZIELONY));
+  await wybierzObraz(ola, obraz(ZIELONY));
   await oczekujProstokata(ola, ZIELONY, NA_SRODKU, "obraz u autora");
   await expect.poll(() => dotarl, "element dotarł do drugiej osoby").toBe(true);
   await dwieKlatki(kuba);
@@ -250,7 +243,7 @@ test("obraz z kreską da się zaznaczyć, przesunąć, przeskalować, powielić 
   page,
 }) => {
   await mojaTablica(page);
-  await wybierzPlik(page, obraz(ZIELONY));
+  await wybierzObraz(page, obraz(ZIELONY));
   await oczekujProstokata(page, ZIELONY, NA_SRODKU, "dodany obraz");
   await wybierz(page, "Ołówek");
   await przeciagnij(page, { x: 540, y: 470 }, { x: 740, y: 470 });
@@ -315,7 +308,7 @@ test("zły typ, za duży plik i zerwane połączenie dają komunikat po polsku i
   const zmiany = wysylaneZmiany(page);
   await mojaTablica(page);
   const odmowa = async (wybrany: ReturnType<typeof plik>, komunikat: RegExp) => {
-    await wybierzPlik(page, wybrany);
+    await wybierzObraz(page, wybrany);
     await expect(page.getByRole("alert").filter({ hasText: komunikat })).toBeVisible();
     await expect(postep(page)).toBeHidden();
     await expect(zaznaczenie(page)).toBeHidden();
@@ -334,7 +327,7 @@ test("zły typ, za duży plik i zerwane połączenie dają komunikat po polsku i
 
   // Po usunięciu przeszkody ten sam plik przechodzi, a komunikat znika.
   await page.unroute(ADRES_OBRAZU);
-  await wybierzPlik(page, obraz(ZIELONY));
+  await wybierzObraz(page, obraz(ZIELONY));
   await oczekujProstokata(page, ZIELONY, NA_SRODKU, "udane dodanie po błędzie");
   await expect(page.getByRole("alert")).toBeHidden();
 });
@@ -367,16 +360,16 @@ test.describe("na telefonie", () => {
 
   test("przycisk „Obraz” dodaje zdjęcie, także takie z zapisanym miejscem", async ({ page }) => {
     await mojaTablica(page);
-    const dotknij = () => przyciskObraz(page).tap();
+    const dotknij = () => przyciskObrazu(page).tap();
 
     const ekran = { x: 0, y: 0, width: 390, height: 844 };
-    await wybierzPlik(page, obraz(ZIELONY, 800, 600), dotknij);
+    await wybierzObraz(page, obraz(ZIELONY, 800, 600), dotknij);
     // 60% szerokości ekranu to 234 px.
     await oczekujProstokata(page, ZIELONY, { x0: 78, y0: 334, x1: 312, y1: 510 }, "zdjęcie na środku telefonu", ekran);
 
     // Serwer odrzuca pliki z miejscem, więc przyjęcie znaczy, że przeglądarka je usunęła.
     const odpowiedz = page.waitForResponse((r) => ADRES_OBRAZU.test(r.url()) && r.request().method() === "PUT");
-    await wybierzPlik(page, plik(jpegZExif(true), "zdjecie.jpg", "image/jpeg"), dotknij);
+    await wybierzObraz(page, plik(jpegZExif(true), "zdjecie.jpg", "image/jpeg"), dotknij);
     expect((await odpowiedz).status()).toBe(204);
     await expect(page.getByRole("alert")).toBeHidden();
   });
