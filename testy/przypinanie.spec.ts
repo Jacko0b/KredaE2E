@@ -21,7 +21,15 @@ import {
 } from "./dwie-osoby";
 import { dodaj, Karta, type Kawalek, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO, tablicaZOsobami } from "./konta";
-import { ustawGrubosc, wybierzKsztalt, zaznacz, zaznaczenie } from "./ksztalty";
+import {
+  otworzPanelKsztaltow,
+  panelKsztaltow,
+  ustawGrubosc,
+  wybierzKsztalt,
+  zamknijPanelKsztaltow,
+  zaznacz,
+  zaznaczenie,
+} from "./ksztalty";
 import { oczekujBezRamki, ramkaZaznaczenia } from "./ramka-zaznaczenia";
 import { katalogTymczasowy, sprzatajPoTestach, STRONA, uruchom, zakoncz } from "./serwer";
 import { przeciagnij, przytrzymaj, type Punkt } from "./tablica";
@@ -122,9 +130,9 @@ async function narysujKoloZeStrzalka(page: Page) {
   await przeciagnij(page, START, { x: 494, y: 280 });
 }
 
-async function przesunKolo(page: Page) {
-  await zaznacz(page, ZA_KOLO);
-  await przeciagnij(page, ZA_KOLO, dalej(ZA_KOLO));
+async function przesunKsztalt(page: Page, za: Punkt, o: Punkt) {
+  await zaznacz(page, za);
+  await przeciagnij(page, za, dalej(za, o));
   await page.keyboard.press("Escape");
   await oczekujBezRamki(page);
 }
@@ -244,7 +252,7 @@ test("po odświeżeniu i ponownym uruchomieniu serwera strzałka nadal jest przy
   await oczekujPolaczenia(page);
   await oczekujKoloru(page, CZARNY, NA_PRZED);
 
-  await przesunKolo(page);
+  await przesunKsztalt(page, ZA_KOLO, PRZESUNIECIE);
   await oczekujKoloru(page, CZARNY, NA_PO);
   await oczekujPustki(page, NA_PRZED);
   await oczekujNaSerwerze(await czytnik(page), dalej(ROG_KOLA), START, dalej(NA_OBRYSIE), true);
@@ -263,9 +271,41 @@ test("odciągnięcie końca od kształtu go odpina, więc kształt przesuwa się
   const odciagniety = { x: 500, y: 480 };
   await oczekujNaSerwerze(serwer, ROG_KOLA, START, odciagniety, false);
 
-  await przesunKolo(page);
+  await przesunKsztalt(page, ZA_KOLO, PRZESUNIECIE);
   await oczekujNaSerwerze(serwer, dalej(ROG_KOLA), START, odciagniety, false);
   await oczekujKoloru(page, CZARNY, [{ x: 350, y: 380 }]);
+});
+
+test("środek wypełnionego kształtu nie przypina końca, a przeciągnięty tam przypięty koniec się odpina", async ({ browser }) => {
+  const { page } = await wlasciciel(browser, {}, bezKursorow);
+  await oczekujPolaczenia(page);
+  await otworzPanelKsztaltow(page);
+  await panelKsztaltow(page).getByRole("button", { name: "Wypełnienie", exact: true }).click();
+  await zamknijPanelKsztaltow(page);
+  const rog = { x: 500, y: 200 };
+  await wybierzKsztalt(page, "Prostokąt");
+  await przeciagnij(page, rog, { x: 900, y: 360 });
+  const serwer = await czytnik(page);
+  const srodek = { x: 700, y: 280 };
+  const wWypelnieniu = { x: 850, y: 330 };
+  const ruch = { x: 40, y: 20 };
+
+  await wybierzKsztalt(page, "Strzałka");
+  await przeciagnij(page, START, srodek);
+  await zapisane(serwer, 2);
+  await oczekujNaSerwerze(serwer, rog, START, srodek, false);
+  await przesunKsztalt(page, wWypelnieniu, ruch);
+  await oczekujNaSerwerze(serwer, dalej(rog, ruch), START, srodek, false);
+
+  // Uchwyt leży 8 px za końcem. Koniec staje najpierw 6 px od lewego boku, od środka kształtu, a potem wraca na środek.
+  await zaznacz(page, NA_PRZED[0]);
+  await przeciagnij(page, { x: 708, y: 280 }, { x: 554, y: 280 });
+  await oczekujNaSerwerze(serwer, dalej(rog, ruch), START, { x: 540, y: 280 }, true);
+  await przeciagnij(page, { x: 548, y: 280 }, { x: 708, y: 280 });
+  await oczekujNaSerwerze(serwer, dalej(rog, ruch), START, srodek, false);
+  await page.keyboard.press("Escape");
+  await przesunKsztalt(page, dalej(wWypelnieniu, ruch), ruch);
+  await oczekujNaSerwerze(serwer, dalej(dalej(rog, ruch), ruch), START, srodek, false);
 });
 
 async function usun(page: Page, punkt: Punkt) {
