@@ -9,9 +9,8 @@ import { otworzTablice, panelPrzyblizenia as przyblizanie, pasekNarzedzi as pase
 import { oczekujBrakuNachodzenia, ramka } from "./uklad";
 
 const NARZEDZIA = ["Zaznaczanie", "Łapka", "Rysowanie", "Kształty", "Gumka", "Laser", "Obraz", "Tekst"];
-const DZIALAJACE = ["Zaznaczanie", "Łapka", "Rysowanie", "Kształty", "Gumka", "Laser"];
 /** „Obraz” otwiera wybór pliku, więc nie jest narzędziem do włączenia: nie ma aria-pressed. */
-const DO_NACISNIECIA = [...DZIALAJACE, "Obraz"];
+const DO_WLACZENIA = NARZEDZIA.filter((nazwa) => nazwa !== "Obraz");
 const PRZYBLIZANIE = ["Oddal", "Przybliż"];
 const ZOLTY = "rgb(255, 204, 0)";
 const SZARY = "rgb(242, 242, 242)";
@@ -158,7 +157,7 @@ test.describe("dotykiem na telefonie", () => {
         await przyblizanie(page).getByRole("button", { name: nazwa, exact: true }).tap();
         await expect(przyblizanie(page)).toContainText(procent);
       }
-      for (const nazwa of DZIALAJACE) {
+      for (const nazwa of DO_WLACZENIA) {
         await narzedzie(page, nazwa).tap();
         await expect(narzedzie(page, nazwa)).toHaveAttribute("aria-pressed", "true");
       }
@@ -172,7 +171,7 @@ test("tylko aktywne narzędzie ma żółte tło i aria-pressed", async ({ page }
   async function oczekujAktywnego(aktywne: string) {
     await expect(narzedzie(page, "Obraz")).not.toHaveAttribute("aria-pressed");
     await expect(narzedzie(page, "Obraz")).not.toHaveCSS("background-color", ZOLTY);
-    for (const nazwa of NARZEDZIA.filter((n) => n !== "Obraz")) {
+    for (const nazwa of DO_WLACZENIA) {
       const przycisk = narzedzie(page, nazwa);
       await expect(przycisk, nazwa).toHaveAttribute("aria-pressed", String(nazwa === aktywne));
       if (nazwa === aktywne) await expect(przycisk, nazwa).toHaveCSS("background-color", ZOLTY);
@@ -181,7 +180,7 @@ test("tylko aktywne narzędzie ma żółte tło i aria-pressed", async ({ page }
   }
 
   await oczekujAktywnego("Rysowanie");
-  for (const nazwa of DZIALAJACE) {
+  for (const nazwa of DO_WLACZENIA) {
     await narzedzie(page, nazwa).click();
     await page.keyboard.press("Escape"); // „Rysowanie” otwiera panel
     await page.mouse.move(600, 400);
@@ -219,7 +218,7 @@ test("aktywne narzędzie zostaje żółte z obwódką pod myszą i w czasie naci
   await oczekujZoltegoZObwodka(przycisk, obwodka, "po puszczeniu");
 });
 
-test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest widoczny", async ({ page }) => {
+test("narzędzia wybiera się klawiszami Tab i Enter, a fokus jest widoczny", async ({ page }) => {
   await otworzTablice(page);
   // „Rysowanie” jest aktywne od wejścia, więc wybieramy je na końcu, po innym narzędziu.
   for (const nazwa of ["Zaznaczanie", "Łapka", "Kształty", "Gumka", "Laser", "Rysowanie"]) {
@@ -232,7 +231,7 @@ test("działające narzędzia wybiera się klawiszami Tab i Enter, a fokus jest 
   }
 });
 
-test("Tab zatrzymuje się na niedostępnych „Cofnij” i „Ponów”, a pomija narzędzia, których jeszcze nie ma", async ({
+test("Tab zatrzymuje się na niedostępnych „Cofnij” i „Ponów” oraz na każdym narzędziu", async ({
   page,
 }) => {
   await otworzTablice(page);
@@ -242,9 +241,5 @@ test("Tab zatrzymuje się na niedostępnych „Cofnij” i „Ponów”, a pomij
     await page.keyboard.press("Tab");
     odwiedzone.add(await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? ""));
   }
-  expect([...odwiedzone]).toEqual(expect.arrayContaining(["Cofnij", "Ponów", ...DO_NACISNIECIA]));
-  for (const nazwa of NARZEDZIA.filter((n) => !DO_NACISNIECIA.includes(n))) {
-    expect([...odwiedzone], "Tab pomija narzędzie, którego jeszcze nie ma").not.toContain(nazwa);
-    await expect(narzedzie(page, nazwa)).toBeDisabled();
-  }
+  expect([...odwiedzone]).toEqual(expect.arrayContaining(["Cofnij", "Ponów", ...NARZEDZIA]));
 });
