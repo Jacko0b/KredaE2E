@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { bezKursorow, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
+import { bezKursorow, kreskiNaSerwerze, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
 import { dodaj, idElementow, Karta, zamykajKartyPoTestach } from "./karta";
 import { tablicaZOsobami } from "./konta";
 import { wyslaneZmiany } from "./ksztalty";
@@ -94,7 +94,7 @@ async function dwieOsoby(browser: Browser) {
   const kuba = await zaproszona(browser, ola, {}, bezKursorow);
   await oczekujPolaczenia(ola.page);
   await oczekujPolaczenia(kuba.page);
-  return { ola: ola.page, kuba: kuba.page, wyslane };
+  return { id: ola.id, ola: ola.page, kuba: kuba.page, wyslane };
 }
 
 test("klik otwiera pole, w którym od razu można pisać, a pole rośnie z tekstem w prawo i w dół", async ({ page }) => {
@@ -190,6 +190,61 @@ test("podwójne kliknięcie otwiera tekst do poprawy, a „Cofnij” oddaje popr
   await oczekujLiter(kuba, stary, "poprzednia treść po „Cofnij”");
   await ola.mouse.dblclick(START.x + 30, START.y);
   await expect.poll(() => tresc(ola)).toBe("stara treść");
+});
+
+/** Poprawia tekst w START i odjeżdża kółkiem tak daleko, że przeglądarka zapomina kawałki z tym tekstem. */
+async function poprawIOdjedz(page: Page, wyslane: ReturnType<typeof wyslaneZmiany>) {
+  const prosby = () => wyslane.inne.filter((typ) => typ === "kawalki").length;
+  await wybierz(page, "Zaznaczanie");
+  await page.mouse.dblclick(START.x + 30, START.y);
+  await expect(pole(page)).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" i dopisek");
+  for (let ruch = 0; ruch < 30; ruch++) {
+    const przedtem = prosby();
+    await page.mouse.wheel(0, 3000);
+    await expect.poll(prosby, "prośba o następne kawałki").toBeGreaterThan(przedtem);
+  }
+}
+
+test("tekst poprawiany po odjechaniu daleko zmienia się, zamiast zostać podwójnie, i da się to cofnąć", async ({ browser }) => {
+  const { ola, kuba, wyslane } = await dwieOsoby(browser);
+  await wybierzTekst(ola);
+  await napisz(ola, START, "stara treść");
+  await zakoncz(ola);
+  const stary = await litery(ola);
+  await oczekujLiter(kuba, stary, "druga osoba widzi tekst");
+
+  await poprawIOdjedz(ola, wyslane);
+  await zakoncz(ola);
+  await expect.poll(() => wyslane.zmiany.length).toBe(2);
+  const [[dodanie], [poprawka]] = wyslane.zmiany.map(({ zmiany }) => zmiany);
+  expect(poprawka).toMatchObject({
+    operacja: "zmien",
+    element: { ...dodanie.element, szerokosc: expect.any(Number), fragmenty: [{ tekst: "stara treść i dopisek" }] },
+  });
+  await expect.poll(async () => (await litery(kuba)) === stary, "poprawka u drugiej osoby").toBe(false);
+
+  await cofnij(ola).click();
+  await oczekujLiter(kuba, stary, "poprzednia treść po „Cofnij”");
+});
+
+test("gdy ktoś usunie tekst poprawiany daleko od niego, napisana treść zostaje jako nowy tekst", async ({ browser }) => {
+  const { id, ola, kuba, wyslane } = await dwieOsoby(browser);
+  await wybierzTekst(ola);
+  await napisz(ola, START, "stara treść");
+  await zakoncz(ola);
+  const stary = await napis(kuba);
+
+  await poprawIOdjedz(ola, wyslane);
+  await wybierz(kuba, "Gumka");
+  await przeciagnij(kuba, { x: START.x + 30, y: START.y - 60 }, { x: START.x + 30, y: START.y + 60 });
+  await expect.poll(() => farba(kuba), "tekst zmazany").toBeNull();
+  await expect.poll(() => kreskiNaSerwerze(kuba, id), "usunięcie zapisane").toEqual([]);
+
+  await zakoncz(ola);
+  await expect.poll(async () => (await farba(kuba))?.x1 ?? 0, "cała treść wraca").toBeGreaterThan(stary.x1 + 20);
+  expect(wyslane.zmiany.map(({ zmiany }) => zmiany[0].operacja)).toEqual(["dodaj", "zmien", "dodaj"]);
 });
 
 test("puste pole nie zostawia elementu, a kod HTML widać jako zwykły tekst", async ({ browser }) => {
