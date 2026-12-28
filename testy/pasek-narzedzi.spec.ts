@@ -221,7 +221,7 @@ test("aktywne narzędzie zostaje żółte z obwódką pod myszą i w czasie naci
 test("narzędzia wybiera się klawiszami Tab i Enter, a fokus jest widoczny", async ({ page }) => {
   await otworzTablice(page);
   // „Rysowanie” jest aktywne od wejścia, więc wybieramy je na końcu, po innym narzędziu.
-  for (const nazwa of ["Zaznaczanie", "Łapka", "Kształty", "Gumka", "Laser", "Rysowanie"]) {
+  for (const nazwa of ["Zaznaczanie", "Łapka", "Kształty", "Gumka", "Laser", "Tekst", "Rysowanie"]) {
     const przycisk = narzedzie(page, nazwa);
     await przejdzTabDo(page, przycisk);
     await expect(przycisk).not.toHaveCSS("outline-style", "none");
