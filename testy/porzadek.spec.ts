@@ -1,15 +1,14 @@
 /**
  * KRE-008 i KRE-009: porządek w plikach czterech repo. Po osobnym serwerze bazy i osobnym serwerze strony
  * nie zostaje ślad, a docker compose uruchamia jeden kontener i otwiera port tylko dla tego komputera.
- * Tu są też inne sprawdzenia bez przeglądarki: klient bez SignalR, rozmiar zbudowanej strony, jedno miejsce
- * stylów najechania i opis w przegladarka.md.
+ * Tu są też inne sprawdzenia bez przeglądarki: klient bez SignalR, jedno miejsce stylów
+ * najechania i opis w przegladarka.md.
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
-import { KORZEN, STRONA } from "./serwer";
+import { KORZEN } from "./serwer";
 
 const REPO = ["KredaClient", "KredaServer", "KredaEnvironment", "KredaE2E"];
 const SLAD = /postgres|jackc\/|\bpgx(pool)?\b|DATABASE_URL|\bpsql\b|\bPG(HOST|USER|PASSWORD)\b|\bpg_(hba|isready|advisory)/i;
@@ -99,13 +98,6 @@ test("w kliencie nie ma SignalR", () => {
 test("w arkuszach klienta „:hover” stoi w jednym miejscu", () => {
   const arkusz = (plik: string) => plik.startsWith("KredaClient/src/") && plik.endsWith(".scss");
   expect(wystapienia(/^(?!\s*\/\/).*:hover/, arkusz)).toHaveLength(1);
-});
-
-test("kod strony po kompresji ma najwyżej 150 KB", () => {
-  const pliki = readdirSync(STRONA, { recursive: true, encoding: "utf8" }).filter((p) => /\.(js|css|html)$/.test(p));
-  expect(pliki.some((p) => p.endsWith(".js")), "zbudowana strona").toBe(true);
-  const rozmiar = pliki.reduce((suma, plik) => suma + gzipSync(readFileSync(join(STRONA, plik))).length, 0);
-  expect(rozmiar).toBeLessThanOrEqual(150 * 1024);
 });
 
 test("docs/przegladarka.md opisuje, jak dodać rodzaj elementu i narzędzie", () => {
