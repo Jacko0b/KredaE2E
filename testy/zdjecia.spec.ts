@@ -8,7 +8,7 @@ import { type Kolor, oczekujKoloru, oczekujPolaczenia, oczekujPustki } from "./d
 import { animowanyGif, JPEG, kolorowyPng, WSPOLRZEDNE, zdjecieZTelefonu } from "./obrazy-pliki";
 import { policzPiksele } from "./piksele";
 import { sprzatajPoTestach } from "./serwer";
-import { otworzTablice, przeciagnij, wybierz } from "./tablica";
+import { otworzTablice, przeciagnij, wybierz, wybierzObraz } from "./tablica";
 
 sprzatajPoTestach();
 
@@ -69,18 +69,11 @@ async function naDysku(nazwa: string, tresc: Buffer): Promise<string> {
   return sciezka;
 }
 
-async function wybierzPlik(page: Page, sciezka: string) {
-  const przycisk = page.getByRole("button", { name: "Obraz", exact: true });
-  await expect(przycisk).toBeEnabled();
-  const [okno] = await Promise.all([page.waitForEvent("filechooser"), przycisk.click()]);
-  await okno.setFiles(sciezka);
-}
-
 /** Dodaje plik przyciskiem i pobiera z serwera to, co na niego trafiło. */
 async function dodajIPobierz(page: Page, nazwa: string, tresc: Buffer): Promise<Buffer> {
   const sciezka = await naDysku(nazwa, tresc);
   const wyslane = page.waitForResponse((odp) => ADRES_OBRAZU.test(odp.url()) && odp.request().method() === "PUT");
-  await wybierzPlik(page, sciezka);
+  await wybierzObraz(page, sciezka);
   const odpowiedz = await wyslane;
   expect(odpowiedz.status(), `${nazwa}: serwer przyjął plik`).toBe(204);
   await expect(page.getByRole("progressbar", { name: "Wysyłanie obrazu" })).toBeHidden();
@@ -217,7 +210,7 @@ test("w trakcie przygotowania dużego zdjęcia da się dalej rysować, a strona 
     });
     // Pierwsze pytanie o obraz na serwerze znaczy, że przygotowanie się skończyło.
     const przygotowane = page.waitForRequest(ADRES_OBRAZU, { timeout: 60_000 });
-    await wybierzPlik(page, sciezka);
+    await wybierzObraz(page, sciezka);
     // Wybór pliku przełącza na zaznaczanie, więc ołówek bierzemy od razu z powrotem i rysujemy na lewo od miejsca zdjęcia.
     await wybierz(page, "Ołówek");
     const y = 200 + powtorzenie * 60;
