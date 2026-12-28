@@ -21,7 +21,7 @@ import {
 } from "./dwie-osoby";
 import { dodaj, Karta, type Kawalek, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO, tablicaZOsobami } from "./konta";
-import { ustawGrubosc, wybierzKsztalt, zaznacz } from "./ksztalty";
+import { ustawGrubosc, wybierzKsztalt, zaznacz, zaznaczenie } from "./ksztalty";
 import { oczekujBezRamki, ramkaZaznaczenia } from "./ramka-zaznaczenia";
 import { katalogTymczasowy, sprzatajPoTestach, STRONA, uruchom, zakoncz } from "./serwer";
 import { przeciagnij, przytrzymaj, type Punkt } from "./tablica";
@@ -46,6 +46,7 @@ type Strzalka = {
   y: number;
   dx: number;
   dy: number;
+  groty: string;
   przypiecia?: { poczatek?: Przypiecie; koniec?: Przypiecie };
 };
 type Element = Ksztalt | Strzalka;
@@ -265,6 +266,76 @@ test("odciągnięcie końca od kształtu go odpina, więc kształt przesuwa się
   await przesunKolo(page);
   await oczekujNaSerwerze(serwer, dalej(ROG_KOLA), START, odciagniety, false);
   await oczekujKoloru(page, CZARNY, [{ x: 350, y: 380 }]);
+});
+
+async function usun(page: Page, punkt: Punkt) {
+  await zaznacz(page, punkt);
+  await page.keyboard.press("Delete");
+  await oczekujBezRamki(page);
+}
+
+const cofnij = (page: Page) => page.getByRole("button", { name: "Cofnij", exact: true }).click();
+
+/** Zmienia groty strzałki stojącej w dawnym miejscu i czeka, aż serwer to zapisze. */
+async function dajGrotyNaObuKoncach(page: Page, serwer: Karta) {
+  await zaznacz(page, NA_PRZED[0]);
+  await zaznaczenie(page).getByRole("button", { name: "Groty na obu końcach" }).click();
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => strzalki(await elementy(serwer))[0].groty).toBe("oba");
+}
+
+/** Strzałka idzie za kołem już w trakcie ciągnięcia, więc przeglądarka tej osoby wie, że jest przypięta. */
+async function oczekujPrzypietejU(page: Page, za: Punkt, naMiejsce: Punkt, slad: Punkt[]) {
+  await zaznacz(page, za);
+  await przytrzymaj(page, za, naMiejsce);
+  await oczekujKoloru(page, CZARNY, slad);
+  await page.mouse.up();
+  await page.keyboard.press("Escape");
+  await oczekujBezRamki(page);
+}
+
+test("przywrócona strzałka zostaje przypięta u obu osób, choć kształt zniknął i wrócił w różnej kolejności", async ({ browser }) => {
+  const ola = await wlasciciel(browser, {}, bezKursorow);
+  const kuba = await zaproszona(browser, ola, {}, bezKursorow);
+  await oczekujPolaczenia(kuba.page);
+  await narysujKoloZeStrzalka(ola.page);
+  await oczekujKoloru(kuba.page, CZARNY, [...NA_PRZED, ZA_KOLO]);
+  const serwer = await czytnik(ola.page);
+
+  await test.step("kształt wraca, gdy strzałki nie ma", async () => {
+    await usun(kuba.page, ZA_KOLO);
+    await oczekujPustki(ola.page, [ZA_KOLO]);
+    await usun(ola.page, NA_PRZED[0]);
+    await oczekujPustki(kuba.page, NA_PRZED);
+    await cofnij(kuba.page);
+    await oczekujKoloru(ola.page, CZARNY, [ZA_KOLO]);
+    await cofnij(ola.page);
+    await oczekujKoloru(kuba.page, CZARNY, NA_PRZED);
+
+    await dajGrotyNaObuKoncach(ola.page, serwer);
+    await oczekujNaSerwerze(serwer, ROG_KOLA, START, NA_OBRYSIE, true);
+    await oczekujPrzypietejU(ola.page, ZA_KOLO, dalej(ZA_KOLO), NA_PO);
+    await oczekujKoloru(kuba.page, CZARNY, NA_PO);
+    await oczekujPrzypietejU(kuba.page, dalej(ZA_KOLO), ZA_KOLO, NA_PRZED);
+    await oczekujNaSerwerze(serwer, ROG_KOLA, START, NA_OBRYSIE, true);
+    await oczekujKoloru(ola.page, CZARNY, NA_PRZED);
+  });
+
+  await test.step("kształt znika, gdy strzałki nie ma, i wraca po niej", async () => {
+    await usun(ola.page, NA_PRZED[0]);
+    await oczekujPustki(kuba.page, NA_PRZED);
+    await usun(kuba.page, ZA_KOLO);
+    await oczekujPustki(ola.page, [ZA_KOLO]);
+    await cofnij(ola.page);
+    await oczekujKoloru(kuba.page, CZARNY, NA_PRZED);
+    const [wolna] = strzalki(await zapisane(serwer, 1));
+    expect(wolna.przypiecia, "bez kształtu strzałka jest wolna").toBeUndefined();
+
+    await cofnij(kuba.page);
+    await oczekujKoloru(ola.page, CZARNY, [ZA_KOLO]);
+    await oczekujNaSerwerze(serwer, ROG_KOLA, START, NA_OBRYSIE, true);
+    await oczekujPrzypietejU(ola.page, ZA_KOLO, dalej(ZA_KOLO), NA_PO);
+  });
 });
 
 /** Kształt i strzałka do protokołu, w dziesiątych częściach jednostki. */
