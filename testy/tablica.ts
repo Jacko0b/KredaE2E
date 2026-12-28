@@ -1,5 +1,5 @@
 /** Działania na tablicy w przeglądarce, wspólne dla testów płótna. */
-import { type CDPSession, expect, type Page } from "@playwright/test";
+import { type CDPSession, expect, type FileChooser, type Page } from "@playwright/test";
 import { nowaTablica, zalogujPrzegladarke } from "./konta";
 import { policzPiksele } from "./piksele";
 
@@ -44,6 +44,19 @@ export async function wybierz(page: Page, nazwa: "Ołówek" | "Zakreślacz" | "G
   const okno = page.viewportSize()!;
   await page.mouse.move(okno.width / 2, okno.height / 2);
   await dwieKlatki(page);
+}
+
+export const przyciskObrazu = (page: Page) => page.getByRole("button", { name: "Obraz", exact: true });
+
+/** Podaje plik (ścieżkę albo treść) w oknie wyboru, które domyślnie otwiera przycisk „Obraz”. */
+export async function wybierzObraz(
+  page: Page,
+  plik: Parameters<FileChooser["setFiles"]>[0],
+  nacisnij = () => przyciskObrazu(page).click(),
+) {
+  await expect(przyciskObrazu(page), "przycisk „Obraz” jest czynny").toBeEnabled();
+  const [okno] = await Promise.all([page.waitForEvent("filechooser"), nacisnij()]);
+  await okno.setFiles(plik);
 }
 
 /** Czeka, aż strona narysuje podaną liczbę klatek. */

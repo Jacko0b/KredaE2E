@@ -49,6 +49,23 @@ export function kolorowyPng(szerokosc: number, wysokosc: number, kolor: readonly
   return zlozPng(szerokosc, wysokosc, Buffer.alloc(wiersz.length * wysokosc, wiersz));
 }
 
+/**
+ * PNG do pokazania, którego dolne `wierszeSzumu` to losowe piksele, a reszta ma jeden kolor. Szum się nie kompresuje, więc
+ * po liczbie wysłanych bajtów widać, czy szła treść pliku. Za każdym razem inny.
+ */
+export function pngZSzumem(
+  szerokosc: number,
+  wysokosc: number,
+  kolor: readonly [number, number, number],
+  wierszeSzumu: number,
+): Buffer {
+  const gladki = Buffer.concat([Buffer.from([0]), Buffer.alloc(szerokosc * 3, Buffer.from(kolor))]);
+  const wiersze = Array.from({ length: wysokosc }, (_, y) =>
+    y < wysokosc - wierszeSzumu ? gladki : Buffer.concat([Buffer.from([0]), randomBytes(szerokosc * 3)]),
+  );
+  return zlozPng(szerokosc, wysokosc, Buffer.concat(wiersze));
+}
+
 /** PNG o dokładnie takiej liczbie bajtów, za każdym razem inny. */
 export function duzyPng(bajty: number): Buffer {
   const pusty = png(3, 2, kawalekPng("puNk", Buffer.alloc(0))).length;
