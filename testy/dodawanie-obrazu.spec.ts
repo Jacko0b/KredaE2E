@@ -8,7 +8,7 @@ import { type Browser, expect, type Page, type Route, test } from "@playwright/t
 import { bezKursorow, type Kolor, oczekujKoloru, oczekujPolaczenia, wlasciciel, zaproszona } from "./dwie-osoby";
 import { dodaj, Karta, zamykajKartyPoTestach } from "./karta";
 import { CIASTECZKO } from "./konta";
-import { jpegZExif, kolorowyPng, skrot } from "./obrazy-pliki";
+import { GIF, jpegZExif, kolorowyPng, skrot } from "./obrazy-pliki";
 import { policzPiksele, POLE, type Prostokat, type Wycinek } from "./piksele";
 import { mierzKlatki, oczekujPlynnosci } from "./plynnosc";
 import { SERWER, sprzatajPoTestach } from "./serwer";
@@ -324,8 +324,9 @@ test("zły typ, za duży plik i zerwane połączenie dają komunikat po polsku i
 
   // Nazwa i typ kłamią: liczy się zawartość.
   await odmowa(plik(Buffer.from("to nie jest obraz")), /Wybierz PNG, JPEG, WebP albo GIF/);
-  const zaDuzy = Buffer.concat([kolorowyPng(200, 100, ZIELONY), Buffer.alloc(10 * 1024 * 1024)]);
-  await odmowa(plik(zaDuzy), /za duży.*10 MB/);
+  // GIF idzie bez zmian, bo zmniejszony straciłby animację, więc jego limit dotyczy pliku takiego, jaki jest.
+  const zaDuzy = Buffer.concat([GIF, Buffer.alloc(10 * 1024 * 1024)]);
+  await odmowa(plik(zaDuzy, "obraz.gif", "image/gif"), /za duży.*10 MB/);
   await page.route(ADRES_OBRAZU, (route) =>
     route.request().method() === "PUT" ? route.abort("connectionreset") : route.continue(),
   );
